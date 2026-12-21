@@ -384,9 +384,10 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                     onProjection = { cinema ->
                                         probe.entryHandled=true
                                         convert = false
-                                        val openCinema = cinema && recognized == null
+                                        // Manual click on "氛围影院" must always enter Ambient Cinema with glow;
+                                        // auto-VR entry is already handled separately on playback start.
                                         scope.launch {
-                                            val opened = runCatching { ProjectionStage.enter(navigator,openCinema) }
+                                            val opened = runCatching { ProjectionStage.enter(navigator,cinema) }
                                                 .onFailure { android.util.Log.e("Projection","Open failed",it) }
                                             if (opened.getOrDefault(false).not()) {
                                                 android.widget.Toast.makeText(context,"无法进入沉浸模式",android.widget.Toast.LENGTH_SHORT).show()
