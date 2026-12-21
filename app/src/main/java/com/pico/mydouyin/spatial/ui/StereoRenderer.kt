@@ -453,7 +453,7 @@ internal class StereoRenderer(
                 }
                 return mix(sum/12.,sqrt(energy/12.),.35);
             }
-            float cinemaRadius(){ return .145*min(screenHalf.x,screenHalf.y); }
+            float cinemaRadius(){ return .115*min(screenHalf.x,screenHalf.y); }
             float cinemaSd(vec2 q, out vec2 corner){
                 float radius=cinemaRadius();
                 corner=(abs(q)-1.)*screenHalf+radius;
@@ -514,11 +514,13 @@ internal class StereoRenderer(
                 vec2 corner;
                 float sd=cinemaSd(q,corner);
                 float shortSide=min(screenHalf.x,screenHalf.y);
-                float feather=max(.165*shortSide,2.*max(pixel.x*screenHalf.x,pixel.y*screenHalf.y));
+                // Keep the bottom edge tighter so burned-in movie subtitles stay crisp and readable.
+                float bottomKeep=mix(.45,1.,smoothstep(-1.,-.45,q.y));
+                float feather=max(.062*shortSide*bottomKeep,2.*max(pixel.x*screenHalf.x,pixel.y*screenHalf.y));
                 if(sd<=-feather) return vec4(rgb,1.);
                 float t=smoothstep(-feather,0.,sd);
                 float edgeMix=t*t*(3.-2.*t);
-                float softAlpha=pow(max(0.,1.-edgeMix),1.35);
+                float softAlpha=1.-edgeMix;
                 // Keep the guard strip opaque for seam protection.
                 float alpha=guardRow ? 1. : softAlpha;
                 return vec4(rgb*alpha,alpha);
