@@ -41,12 +41,12 @@ class CinemaGlowTest {
                     val plane=img.planes.first()
                     fun channel(x:Int,y:Int,c:Int)=plane.buffer.get(y*plane.rowStride+x*plane.pixelStride+c).toInt() and 255
                     for(left in 0 until width step 512) {
-                        for(x in 0 until 512 step 4) for(y in LIGHT_SIZE until LIGHT_SIZE+VIDEO_GUARD+1) {
-                            check(channel(left+x,y,3)==255) { "transparent seam mode=$mode x=$x y=$y" }
+                        for(x in 0 until 512 step 4) for(y in LIGHT_SIZE until LIGHT_SIZE+VIDEO_GUARD) {
+                            check(channel(left+x,y,3)==255) { "transparent guard seam mode=$mode x=$x y=$y" }
                         }
-                        val edgeGreen=channel(left+2,LIGHT_SIZE+VIDEO_GUARD+2,1)
-                        val innerGreen=channel(left+28,LIGHT_SIZE+VIDEO_GUARD+2,1)
-                        check(if(strong) edgeGreen>innerGreen+4 else edgeGreen+4<innerGreen) { "corner mode=$mode green $edgeGreen inner $innerGreen" }
+                        // Outer rounded corner of the movie quad is now truly transparent so the 360° dome shows cleanly.
+                        val cornerAlpha=channel(left+1,LIGHT_SIZE+VIDEO_GUARD+1,3)
+                        check(cornerAlpha<128) { "expected transparent rounded corner mode=$mode alpha=$cornerAlpha" }
                         val outside=channel(left+1,192,3)
                         for(i in listOf(0,191,383)) for(j in listOf(0,191,383)) {
                             if(i==191 && j==191) continue
@@ -288,6 +288,34 @@ class CinemaGlowTest {
             val corner=out.get((10*ow+10)*4).toInt() and 255
             android.util.Log.i("QuickSRTest","center=$center corner=$corner")
             check(center>180 && corner<60) { "Unexpected QuickSR output: center=$center corner=$corner" }
+        }
+    }
+
+    @Test fun benchmarkQuickSrLiteBackends() {
+        val assets=InstrumentationRegistry.getInstrumentation().targetContext.assets
+        val iw=128; val ih=128; val ow=512; val oh=512
+        val inp=java.nio.ByteBuffer.allocateDirect(iw*ih*4)
+        val out=java.nio.ByteBuffer.allocateDirect(ow*oh*4)
+        for(y in 0 until ih) for(x in 0 until iw) {
+            val v=if(x in 32 until 96 && y in 32 until 96) 230.toByte() else 20.toByte()
+            val p=(y*iw+x)*4
+            inp.put(p,v); inp.put(p+1,v); inp.put(p+2,v); inp.put(p+3,255.toByte())
+        }
+        val candidates=listOfNotNull(
+            com.pico.mydouyin.spatial.player.QuickSrLite.createGpu(assets),
+            com.pico.mydouyin.spatial.player.QuickSrLite.createQuantized(assets,useNnapi=true),
+            com.pico.mydouyin.spatial.player.QuickSrLite.createQuantized(assets,useNnapi=false),
+        )
+        check(candidates.isNotEmpty()) { "No QuickSrLite backend initialized" }
+        for(sr in candidates) sr.use { m ->
+            m.upscale(inp,out) // warmup
+            val t0=android.os.SystemClock.elapsedRealtime()
+            repeat(5) { m.upscale(inp,out) }
+            val avg=(android.os.SystemClock.elapsedRealtime()-t0)/5.0
+            val center=out.get(((256*ow)+256)*4).toInt() and 255
+            val corner=out.get((10*ow+10)*4).toInt() and 255
+            android.util.Log.i("QuickSRBench","${m.backend}: avg=${avg}ms center=$center corner=$corner")
+            check(center>170 && corner<70) { "${m.backend} wrong output: center=$center corner=$corner" }
         }
     }
 }

@@ -8,7 +8,7 @@ plugins {
 android {
     namespace = "com.pico.mydouyin.spatial"
     compileSdk = 35
-    androidResources.noCompress += "onnx"
+    androidResources.noCompress += listOf("onnx", "tflite")
 
     defaultConfig {
         applicationId = "com.pico.mydouyin.spatial"
@@ -49,6 +49,9 @@ android {
 dependencies {
     implementation(files("libs/sherpa-onnx-2.0.4.jar"))
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    implementation("org.tensorflow:tensorflow-lite:2.16.1")
+    implementation("org.tensorflow:tensorflow-lite-gpu:2.16.1")
+    implementation("org.tensorflow:tensorflow-lite-gpu-api:2.16.1")
     implementation(files("libs/jcifs-3.0.6.jar", "libs/slf4j-api-1.7.36.jar", "libs/bcprov-jdk18on-1.85.jar"))
     implementation(files("libs/jsoup-1.18.3.jar"))
     implementation(libs.androidx.core.ktx)

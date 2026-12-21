@@ -415,6 +415,7 @@ internal class StereoRenderer(
             uniform int cinemaEye;
             uniform vec2 screenHalf;
             uniform float glow;
+            uniform int glowStyle;
             uniform int lightPacking;
             uniform float videoScale;
             // q is measured in screen half-extents. Sample the actual perimeter
@@ -460,8 +461,12 @@ internal class StereoRenderer(
                 vec2 corner;
                 float sd=cinemaSd(q,corner);
                 float d=max(0.,sd);
-                float spread=1.-exp(-1.05*d);
-                float falloff=exp(-.55*d);
+                float spreadRate=glowStyle==1 ? .65 : (glowStyle==2 ? 2.1 : (glowStyle==3 ? .95 : 1.05));
+                float fallRate=glowStyle==1 ? .32 : (glowStyle==2 ? 1.65 : (glowStyle==3 ? .75 : .55));
+                float sat=glowStyle==1 ? 1.42 : (glowStyle==2 ? 1.15 : (glowStyle==3 ? 1.75 : 1.22));
+                float baseGain=glowStyle==3 ? 1.24 : (glowStyle==1 ? 1.14 : 1.08);
+                float spread=1.-exp(-spreadRate*d);
+                float falloff=exp(-fallRate*d);
                 // Continuous radial normal from the rounded rectangle, so rounded corners
                 // and outer corner quads fan smoothly outward without creases or dead pixels.
                 vec2 cDir=max(corner,vec2(0.));
@@ -477,32 +482,38 @@ internal class StereoRenderer(
                 float wallDist=max(abs(q.x*screenHalf.x),abs(q.y*screenHalf.y));
                 float wallBlend=smoothstep(3.55,3.96,wallDist);
                 vec2 borderUv=anchor*.5+.5;
-                float tangRadius=.025+.30*spread;
+                float tangRadius=(glowStyle==1 ? .06 : .025)+(glowStyle==1 ? .42 : (glowStyle==2 ? .18 : .30))*spread;
                 vec3 nearLight=sampleEdge(borderUv,tangent,tangRadius,.03+.04*spread,normal);
                 vec3 midLight=sampleEdge(borderUv,tangent,tangRadius*1.55,.08+.09*spread,normal);
-                vec3 rayLight=mix(nearLight,midLight,.28*spread);
+                vec3 rayLight=mix(nearLight,midLight,(glowStyle==1 ? .45 : .28)*spread);
                 vec3 light=mix(rayLight,samplePerimeterRing(),wallBlend);
                 float luma=dot(light,vec3(.2126,.7152,.0722));
-                light=max(vec3(0.),mix(vec3(luma),light,1.22));
+                light=max(vec3(0.),mix(vec3(luma),light,sat));
                 float coverage=smoothstep(.85,1.45,glow);
-                float edgeGlow=mix(.14,1.08,falloff);
+                float edgeGlow=mix(glowStyle==2 ? .03 : .14,baseGain,falloff);
                 float farGain=mix(.08,.22,coverage);
                 light*=min(glow,1.15)*mix(edgeGlow,farGain,wallBlend);
-                float alpha=exp(-1.10*d)*(1.-smoothstep(1.35,3.15,d));
+                float alphaRate=glowStyle==1 ? .75 : (glowStyle==2 ? 1.95 : (glowStyle==3 ? .95 : 1.10));
+                float alpha=exp(-alphaRate*d)*(1.-smoothstep(1.35,3.15,d));
                 alpha=mix(alpha*min(glow/.85,1.),max(alpha,.975),coverage);
                 alpha=mix(1.,alpha,smoothstep(0.,.16,d));
                 return vec4(clamp(light,0.,1.)*alpha,alpha);
             }
-            vec3 cinemaEdge(vec2 q,vec3 rgb){
-                // Equal physical radius on both axes and both eyes, anti-aliased seamlessly
-                // into the exact same rounded-SDF surround glow.
+            vec4 cinemaEdge(vec2 q,vec3 rgb,bool guardRow){
+                // Equal physical radius on both axes and both eyes.
+                // Outside the rounded arc on the actual movie quad, fade alpha to 0
+                // so the seamless 360° glow dome shows through cleanly with ZERO square frame!
                 vec2 corner;
                 float sd=cinemaSd(q,corner);
                 float shortSide=min(screenHalf.x,screenHalf.y);
                 float feather=max(.022*shortSide,2.*max(pixel.x*screenHalf.x,pixel.y*screenHalf.y));
-                if(sd<=-feather) return rgb;
+                if(sd<=-feather) return vec4(rgb,1.);
                 vec3 outer=surround(q).rgb;
-                return mix(rgb,outer,smoothstep(-feather,0.,sd));
+                float edgeMix=smoothstep(-feather,0.,sd);
+                vec3 blended=mix(rgb,outer,edgeMix);
+                // Keep the guard strip opaque for seam protection.
+                float alpha=guardRow ? 1. : (1.-edgeMix);
+                return vec4(blended*alpha,alpha);
             }
             vec4 readEye(vec2 p, vec2 lo, vec2 hi){
                 vec2 q=clamp(p,lo,hi);
@@ -644,8 +655,8 @@ internal class StereoRenderer(
                     vec4 color=readEye(sp,origin,origin+extent);
                     color.rgb=applyEnhance(sp,origin,origin+extent,color.rgb);
                     color.rgb=displayRGB(color.rgb);
-                    color.rgb=cinemaEdge(q,color.rgb);
-                    gl_FragColor=vec4(color.rgb,1.);
+                    bool guardRow=(uv.y*videoScale)>=1.;
+                    gl_FragColor=cinemaEdge(q,color.rgb,guardRow);
                     return;
                 }
                 if(mode==11){
@@ -669,7 +680,9 @@ internal class StereoRenderer(
                     color.rgb=displayRGB(color.rgb);
                     if(mode==8){
                         vec2 q=movieUV*2.-1.;
-                        color.rgb=cinemaEdge(q,color.rgb);
+                        bool guardRow=(uv.y*videoScale)>=1.;
+                        gl_FragColor=cinemaEdge(q,color.rgb,guardRow);
+                        return;
                     }
                     gl_FragColor=vec4(color.rgb,1.);
                     return;
@@ -850,6 +863,7 @@ internal class StereoRenderer(
             check(outputWidth==cinema.width*eyes && outputHeight==cinema.totalHeight)
             glUniform2f(glGetUniformLocation(program,"screenHalf"),cinema.x,cinema.y)
             glUniform1f(glGetUniformLocation(program,"glow"),correction.glow)
+            glUniform1i(glGetUniformLocation(program,"glowStyle"),correction.glowStyle)
             glBindFramebuffer(GL_FRAMEBUFFER,sampleFbo)
             glUniform1f(glGetUniformLocation(program,"videoScale"),(cinema.height+VIDEO_GUARD).toFloat()/cinema.height)
             glUniform1i(glGetUniformLocation(program,"lightPacking"),packedMode)

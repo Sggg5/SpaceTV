@@ -121,7 +121,8 @@ internal fun ProjectionScreen() {
         val savedEnhance=prefs.getInt("enhance",0).coerceIn(0,4)
         val savedInterpMode=prefs.getInt("interpMode",if(prefs.getBoolean("interp",false)) 1 else 0).coerceIn(0,2)
         val savedGlow=if(view.projection==Projection.CINEMA) prefs.getFloat("glow",.85f) else view.eyes.glow
-        view=view.copy(eyes=view.eyes.copy(glow=savedGlow,enhance=savedEnhance,interp=savedInterpMode!=0,interpMode=savedInterpMode))
+        val savedGlowStyle=prefs.getInt("glowStyle",0).coerceIn(0,3)
+        view=view.copy(eyes=view.eyes.copy(glow=savedGlow,glowStyle=savedGlowStyle,enhance=savedEnhance,interp=savedInterpMode!=0,interpMode=savedInterpMode))
     }
     var placement by remember {
         mutableStateOf(CinemaPlacement(prefs.getInt("cinemaDistanceDm",75),prefs.getInt("cinemaSize",100)).bounded())
@@ -336,6 +337,8 @@ internal fun ProjectionScreen() {
                     },view,{
                         if(it.projection==Projection.CINEMA && it.eyes.glow!=view.eyes.glow && view.projection==Projection.CINEMA)
                             prefs.edit().putFloat("glow",it.eyes.glow).apply()
+                        if(it.eyes.glowStyle!=view.eyes.glowStyle)
+                            prefs.edit().putInt("glowStyle",it.eyes.glowStyle).apply()
                         if(it.eyes.enhance!=view.eyes.enhance)
                             prefs.edit().putInt("enhance",it.eyes.enhance).apply()
                         if(it.eyes.interp!=view.eyes.interp || it.eyes.interpMode!=view.eyes.interpMode) {
@@ -542,10 +545,16 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                         listOf("柔和" to .52f,"标准" to .85f,"浓郁" to 1.15f,"沉浸" to 1.45f).forEach { (label,level) ->
                             SourceChoice(label,v.eyes.glow==level) { set(v.copy(eyes=v.eyes.copy(glow=level))) }
                         }
-                    } else Packing.entries.forEach { p -> SourceChoice(p.label,v.packing==p) { set(v.copy(packing=p,eyes=EyeCorrection(glow=v.eyes.glow,sharp=v.eyes.sharp,enhance=v.eyes.enhance,interp=v.eyes.interp,interpMode=v.eyes.interpMode))) } }
+                    } else Packing.entries.forEach { p -> SourceChoice(p.label,v.packing==p) { set(v.copy(packing=p,eyes=EyeCorrection(glow=v.eyes.glow,glowStyle=v.eyes.glowStyle,sharp=v.eyes.sharp,enhance=v.eyes.enhance,interp=v.eyes.interp,interpMode=v.eyes.interpMode))) } }
                     if(v.packing!=Packing.MONO) SourceChoice("交换左右眼",v.eyes.swap) { set(v.copy(eyes=v.eyes.copy(swap=!v.eyes.swap))) }
                     if(v.projection==Projection.FISH) SourceChoice("${v.fov}°") {
                         set(v.copy(fov=when(v.fov){180->190;190->200;200->220;else->180}))
+                    }
+                }
+                if(v.projection==Projection.CINEMA) Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text("风格",color=GlassInk)
+                    listOf("扩散" to 0,"极光" to 1,"聚焦" to 2,"霓虹" to 3).forEach { (label,style) ->
+                        SourceChoice(label,v.eyes.glowStyle==style) { set(v.copy(eyes=v.eyes.copy(glowStyle=style))) }
                     }
                 }
                 Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
