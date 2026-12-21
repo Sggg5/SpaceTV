@@ -196,44 +196,30 @@ internal fun ProjectionScreen() {
     var captionPose by remember { mutableStateOf<TransformComponent?>(null) }
     var hudVisible by remember { mutableStateOf(true) }
     var immersivePose by remember(view.projection) { mutableStateOf(ImmersivePose()) }
-    LaunchedEffect(controlPanel,hudVisible) { controlPanel?.enabled=hudVisible }
-    if(frame!=null) CinemaShortcut(placement,::place,{ centered++ })
-    else ImmersiveShortcut(immersivePose,view.projection==Projection.FULL,{ immersivePose=it },{ centered++ })
-    if(!hudVisible) DisposableEffect(Unit) {
-        val provider=runCatching { ControllerTrackingProvider() }.getOrNull()
-        val armed=java.util.concurrent.atomic.AtomicBoolean(false)
-        val listener=ControllerTrackingProvider.ControllerActionListener { a ->
-            val down=a.left.triggerPressed || a.right.triggerPressed || a.right.aButtonPressed || a.left.xButtonPressed
-            if(!down) armed.set(true)
-            else if(armed.compareAndSet(true,false)) scope.launch { hudVisible=true }
-        }
-        runCatching { provider?.addControllerActionListener(listener);provider?.start() }
-        onDispose { runCatching { provider?.removeControllerActionListener(listener);provider?.stop() } }
-    }
-    LaunchedEffect(initialized,frame,placement,immersivePose,engine.captions.positionIndex,hudVisible) {
-        if(!initialized) return@LaunchedEffect
-        fun pose(entity:Entity)=entity.components[TransformComponent::class.java]
-            ?: TransformComponent().also { entity.components.set(it) }
+    fun entityPose(entity:Entity)=entity.components[TransformComponent::class.java]
+        ?: TransformComponent().also { entity.components.set(it) }
+    fun applyStageTransform(p:CinemaPlacement,ip:ImmersivePose) {
+        if(!initialized) return
         val cinema=frame!=null
-        val distance=if(cinema) placement.distance else cinemaDistance
-        val q=if(cinema) placement.rotation() else immersivePose.rotation()
-        pose(rig).quaternion=Quat(q[0],q[1],q[2],q[3])
+        val distance=if(cinema) p.distance else cinemaDistance
+        val q=if(cinema) p.rotation() else ip.rotation()
+        entityPose(rig).quaternion=Quat(q[0],q[1],q[2],q[3])
         if(cinema) {
-            val size=placement.zoom/100f
-            pose(video).apply {
+            val size=p.zoom/100f
+            entityPose(video).apply {
                 scaleVector=Vector3(size,size,1f)
-                position=Vector3(placement.sway,0f,cinemaDistance-distance)
+                position=Vector3(p.sway,0f,cinemaDistance-distance)
             }
         } else {
             val flatLike=view.projection==Projection.FLAT || view.projection==Projection.CURVED
-            val scale=if(flatLike) immersivePose.zoom else 1f
-            val zoomPush=if(flatLike) 0f else (immersivePose.zoom-1f)*8f
-            pose(video).apply {
+            val scale=if(flatLike) ip.zoom else 1f
+            val zoomPush=if(flatLike) 0f else (ip.zoom-1f)*8f
+            entityPose(video).apply {
                 scaleVector=Vector3(scale,scale,scale)
-                position=Vector3(-immersivePose.swayX,0f,immersivePose.moveZ+zoomPush)
+                position=Vector3(-ip.swayX,0f,ip.moveZ+zoomPush)
             }
         }
-        val halfHeight=if(frame!=null) placement.halfAngleTangent*frame.y else .33f
+        val halfHeight=if(frame!=null) p.halfAngleTangent*frame.y else .33f
         val depth=if(cinema) distance*.75f else 1.6f
         val barY=if(cinema) (halfHeight+.045f).coerceIn(.22f,.62f) else .25f
         controlPose?.apply {
@@ -254,6 +240,23 @@ internal fun ProjectionScreen() {
             val scale=2.3f*d/1.58f
             scaleVector=Vector3(scale,scale,1f)
         }
+    }
+    LaunchedEffect(controlPanel,hudVisible) { controlPanel?.enabled=hudVisible }
+    if(frame!=null) CinemaShortcut(placement,::place,{ applyStageTransform(it,immersivePose) },{ centered++ })
+    else ImmersiveShortcut(immersivePose,view.projection==Projection.FULL,{ immersivePose=it },{ applyStageTransform(placement,it) },{ centered++ })
+    if(!hudVisible) DisposableEffect(Unit) {
+        val provider=runCatching { ControllerTrackingProvider() }.getOrNull()
+        val armed=java.util.concurrent.atomic.AtomicBoolean(false)
+        val listener=ControllerTrackingProvider.ControllerActionListener { a ->
+            val down=a.left.triggerPressed || a.right.triggerPressed || a.right.aButtonPressed || a.left.xButtonPressed
+            if(!down) armed.set(true)
+            else if(armed.compareAndSet(true,false)) scope.launch { hudVisible=true }
+        }
+        runCatching { provider?.addControllerActionListener(listener);provider?.start() }
+        onDispose { runCatching { provider?.removeControllerActionListener(listener);provider?.stop() } }
+    }
+    LaunchedEffect(initialized,frame,placement,immersivePose,engine.captions.positionIndex,hudVisible) {
+        applyStageTransform(placement,immersivePose)
     }
     val exit:()->Unit={ scope.launch { nav.closeStage() }; Unit }
     DisposableEffect(Unit) {
@@ -509,7 +512,7 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                 } else if(route==StereoRoute.AI) Text("AI 立体转换",color=GlassSecondary)
             } else if(menu=="captions") CaptionOptions() else if(menu=="format") {
                 Text("解码分辨率  ${engine.videoWidth} × ${engine.videoHeight} · ${engine.videoColor.label}",color=GlassSecondary)
-                Text("按住扳机：右摇杆上下缩放/左右转视角，左摇杆前后移动/左右晃动；双扳机+右摇杆上下俯仰，按摇杆回正。",color=GlassSecondary)
+                Text("按住扳机晃动手柄可上下左右拖视角；右摇杆上下缩放/左右转向，左摇杆前后移动/左右平移，按摇杆回正。",color=GlassSecondary)
                 Row(horizontalArrangement=Arrangement.spacedBy(7.dp)) {
                     Projection.entries.forEach { mode ->
                         SourceChoice(mode.label,v.projection==mode) {
