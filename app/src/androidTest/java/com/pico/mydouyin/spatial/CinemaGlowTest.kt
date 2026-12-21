@@ -237,6 +237,31 @@ class CinemaGlowTest {
             check(midPixel>120 && farPixel<60) { "Unexpected RIFE output: mid=$midPixel far=$farPixel" }
         }
     }
+
+    @Test fun realesrganVulkanUpscale2xTest() {
+        val ctx=InstrumentationRegistry.getInstrumentation().targetContext
+        val session=com.pico.mydouyin.spatial.player.SrSession.create(ctx,useGpu=true)
+        checkNotNull(session) { "SrSession failed to initialize on Vulkan GPU" }
+        session.use { sr ->
+            val w=320; val h=180
+            val inp=java.nio.ByteBuffer.allocateDirect(w*h*4)
+            val out=java.nio.ByteBuffer.allocateDirect(w*2*h*2*4)
+            for(y in 0 until h) for(x in 0 until w) {
+                val bright=if(x in 100 until 220 && y in 50 until 130) 230.toByte() else 25.toByte()
+                val p=(y*w+x)*4
+                inp.put(p,bright); inp.put(p+1,bright); inp.put(p+2,bright); inp.put(p+3,255.toByte())
+            }
+            check(sr.upscale2x(inp,out,w,h)) { "SR warmup failed" }
+            val t0=android.os.SystemClock.elapsedRealtime()
+            check(sr.upscale2x(inp,out,w,h)) { "SR timed inference failed" }
+            val ms=android.os.SystemClock.elapsedRealtime()-t0
+            android.util.Log.i("SrTest","Real-ESRGAN x2 Vulkan 320x180->640x360 inference: ${ms}ms")
+            val center=out.get(((180*w*2)+320)*4).toInt() and 255
+            val corner=out.get(20*4).toInt() and 255
+            android.util.Log.i("SrTest","center=$center corner=$corner")
+            check(center>180 && corner<60) { "Unexpected SR output: center=$center corner=$corner" }
+        }
+    }
 }
 
 

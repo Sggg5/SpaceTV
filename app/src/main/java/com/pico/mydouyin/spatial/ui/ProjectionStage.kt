@@ -118,7 +118,7 @@ internal fun ProjectionScreen() {
     val video=remember { Entity() }
     val prefs=LocalContext.current.getSharedPreferences("projection",android.content.Context.MODE_PRIVATE)
     LaunchedEffect(key,source,view.projection) {
-        val savedEnhance=prefs.getInt("enhance",0).coerceIn(0,3)
+        val savedEnhance=prefs.getInt("enhance",0).coerceIn(0,4)
         val savedInterpMode=prefs.getInt("interpMode",if(prefs.getBoolean("interp",false)) 1 else 0).coerceIn(0,2)
         val savedGlow=if(view.projection==Projection.CINEMA) prefs.getFloat("glow",.85f) else view.eyes.glow
         view=view.copy(eyes=view.eyes.copy(glow=savedGlow,enhance=savedEnhance,interp=savedInterpMode!=0,interpMode=savedInterpMode))
@@ -549,7 +549,7 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                 }
                 Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
                     Text("超分",color=GlassInk)
-                    listOf("关闭" to 0,"CAS 锐化" to 1,"SGSR 超分" to 2,"Anime4K" to 3).forEach { (label,mode) ->
+                    listOf("关闭" to 0,"CAS 锐化" to 1,"SGSR 超分" to 2,"Anime4K" to 3,"AI 超分" to 4).forEach { (label,mode) ->
                         SourceChoice(label,v.eyes.enhance==mode) { set(v.copy(eyes=v.eyes.copy(enhance=mode))) }
                     }
                 }

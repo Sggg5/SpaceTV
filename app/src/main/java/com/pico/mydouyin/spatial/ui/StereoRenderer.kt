@@ -579,6 +579,7 @@ internal class StereoRenderer(
                 return clamp(clamp(crisp,mn,brightest),0.,1.);
             }
             vec3 applyEnhance(vec2 p, vec2 lo, vec2 hi, vec3 c){
+                if(enhance==4) return applySGSR(p,lo,hi,c);
                 if(enhance==3) return applyAnime4K(p,lo,hi,c);
                 if(enhance==2) return applySGSR(p,lo,hi,c);
                 if(enhance==1) return applyCAS(p,lo,hi,c);

@@ -118,7 +118,7 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
         }
     }
     var autoImmersive by remember { mutableStateOf(prefs.getBoolean("autoImmersive",true)) }
-    var enhance by remember { mutableStateOf(prefs.getInt("enhance",0).coerceIn(0,3)) }
+    var enhance by remember { mutableStateOf(prefs.getInt("enhance",0).coerceIn(0,4)) }
     var interpMode by remember { mutableStateOf(prefs.getInt("interpMode",if(prefs.getBoolean("interp",false)) 1 else 0).coerceIn(0,2)) }
     val interp = interpMode != 0
     var editingQuality by remember { mutableStateOf(false) }
@@ -340,7 +340,7 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                     Column(Modifier.padding(horizontal = 22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Text("超分", color = GlassInk)
-                                            listOf("关闭" to 0, "CAS 锐化" to 1, "SGSR 超分" to 2, "Anime4K" to 3).forEach { (label, mode) ->
+                                            listOf("关闭" to 0, "CAS 锐化" to 1, "SGSR 超分" to 2, "Anime4K" to 3, "AI 超分" to 4).forEach { (label, mode) ->
                                                 SourceChoice(label, enhance == mode) {
                                                     enhance = mode
                                                     prefs.edit().putInt("enhance", mode).apply()
