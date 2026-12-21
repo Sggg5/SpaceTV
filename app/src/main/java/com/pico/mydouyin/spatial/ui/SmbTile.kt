@@ -22,6 +22,29 @@ import kotlinx.coroutines.sync.withPermit
 
 private val slots=Semaphore(2)
 private val covers=android.util.LruCache<SmbLocation.Entry,android.graphics.Bitmap>(48)
+private val httpCovers=android.util.LruCache<String,android.graphics.Bitmap>(96)
+private val coverSlots=Semaphore(4)
+
+internal suspend fun httpCover(url:String,auth:String?):android.graphics.Bitmap? =
+    httpCovers.get(url) ?: coverSlots.withPermit {
+        withContext(Dispatchers.IO) {
+            val req=okhttp3.Request.Builder().url(url).apply {
+                if(!auth.isNullOrBlank()) header("Authorization",auth)
+            }.build()
+            LibraryPlayback.client.newBuilder().followRedirects(false).proxy(java.net.Proxy.NO_PROXY).build()
+                .newCall(req).execute().use { resp ->
+                    if(!resp.isSuccessful) return@use null
+                    val bytes=resp.body?.bytes() ?: return@use null
+                    val opts=android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds=true }
+                    android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)
+                    var sample=1
+                    while(opts.outWidth/sample>960 || opts.outHeight/sample>960) sample*=2
+                    val decodeOpts=android.graphics.BitmapFactory.Options().apply { inSampleSize=sample }
+                    android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,decodeOpts)
+                        ?.also { httpCovers.put(url,it) }
+                }
+        }
+    }
 
 internal suspend fun smbCover(host:SmbLocation,entry:SmbLocation.Entry):android.graphics.Bitmap? =
     covers.get(entry) ?: slots.withPermit {
@@ -58,9 +81,21 @@ internal suspend fun smbCover(host:SmbLocation,entry:SmbLocation.Entry):android.
     }
 
 @Composable
-internal fun SmbTile(title:String,detail:String,host:SmbLocation?=null,entry:SmbLocation.Entry?=null,click:()->Unit) {
-    val cover by produceState<android.graphics.Bitmap?>(null,entry) {
-        if(host!=null && entry!=null && !entry.folder) {
+internal fun SmbTile(
+    title:String,
+    detail:String,
+    host:SmbLocation?=null,
+    entry:SmbLocation.Entry?=null,
+    coverUrl:String?=null,
+    coverAuth:String?=null,
+    click:()->Unit
+) {
+    val cover by produceState<android.graphics.Bitmap?>(null,entry,coverUrl,coverAuth) {
+        if(!coverUrl.isNullOrBlank()) {
+            try { value=httpCover(coverUrl,coverAuth) }
+            catch(e:CancellationException) { throw e }
+            catch(_:Exception) { value=null }
+        } else if(host!=null && entry!=null && !entry.folder) {
             delay(150)
             try { value=smbCover(host,entry) }
             catch(e:CancellationException) { throw e }

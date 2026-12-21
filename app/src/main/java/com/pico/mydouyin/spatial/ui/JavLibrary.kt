@@ -23,13 +23,16 @@ internal fun readJavLibrary(context:Context):Map<String,List<Film>> {
     val auth=data.getString("authorization")
     return (0 until rows.length()).map { i ->
         val r=rows.getJSONArray(i)
+        val workId=r.getString(0)
         val path=r.getString(4)
         val name=path.substringAfterLast('/')
         val root="javmaster://library"
         LibraryPlayback.credentials[root]=auth
         require(path.split('/').none { it.isBlank() || it==".." || it=="." })
         val title=listOf(r.getString(1),r.getString(2)).joinToString(" ").trim().ifBlank { name }
-        r.getString(0) to Film(root,"http://127.0.0.1:18766/media/"+r.getLong(3)+"/"+android.net.Uri.encode(name),name,title,"")
+        val hasCover=r.length()>5 && r.optInt(5,0)==1
+        val coverTag=if(hasCover) "http://127.0.0.1:18766/cover/"+android.net.Uri.encode(workId) else ""
+        workId to Film(root,"http://127.0.0.1:18766/media/"+r.getLong(3)+"/"+android.net.Uri.encode(name),name,title,coverTag)
     }.groupBy({it.first},{it.second})
 }
 
@@ -63,7 +66,15 @@ internal fun JavLibrary(refresh:Int,onPlay:(MediaCard,List<MediaCard>)->Unit) {
             items(groups) { files ->
                 val f=files.first()
                 
-                SmbTile(if(parts==null) f.title else f.name,if(files.size>1) "${files.size} 个文件 · 选集" else "头显播放",null,SmbLocation.Entry(f.name,false,f.path)) {
+                val auth=LibraryPlayback.credentials["javmaster://library"]
+                SmbTile(
+                    if(parts==null) f.title else f.name,
+                    if(files.size>1) "${files.size} 个文件 · 选集" else "头显播放",
+                    null,
+                    SmbLocation.Entry(f.name,false,f.path),
+                    coverUrl=f.tags.ifBlank { null },
+                    coverAuth=auth
+                ) {
                     if(files.size>1) selected=works.entries.first { it.value===files }.key
                     else {
                         val queue=(parts ?: files).map(LibraryPlayback::card)
