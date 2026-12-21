@@ -715,6 +715,12 @@ internal class StereoRenderer(
             if(cinema!=null && unit==1) glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,EDGE_GRID,EDGE_GRID,0,GL_RGBA,GL_UNSIGNED_BYTE,null)
             else glTexImage2D(GL_TEXTURE_2D,0,GL_LUMINANCE,W,H,0,GL_LUMINANCE,GL_UNSIGNED_BYTE,null)
         }
+        // Bind srMap to its own dedicated unit 6 with a valid 1x1 texture so it NEVER
+        // collides with samplerExternalOES 'video' on unit 0 (GL_INVALID_OPERATION on Adreno!).
+        srTex = texture(6, GL_TEXTURE_2D, "srMap")
+        val dummyPx = ByteBuffer.allocateDirect(4).apply { put(byteArrayOf(0,0,0,255.toByte())); rewind() }
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, dummyPx)
+        glActiveTexture(GL_TEXTURE0)
         val fb = IntArray(1)
         glGenFramebuffers(1,fb,0)
         sampleFbo = fb[0]
@@ -820,16 +826,9 @@ internal class StereoRenderer(
                     if(ok && !closed) {
                         gl.post {
                             if(!closed && correction.enhance==4) guarded {
-                                if(srTex==0) {
-                                    val ids=IntArray(1)
-                                    glGenTextures(1,ids,0)
-                                    srTex=ids[0]
+                                if(!srHasTexture) {
                                     glActiveTexture(GL_TEXTURE6)
                                     glBindTexture(GL_TEXTURE_2D,srTex)
-                                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR)
-                                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR)
-                                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE)
-                                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE)
                                     glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,com.pico.mydouyin.spatial.player.QuickSr.OUT_W,com.pico.mydouyin.spatial.player.QuickSr.OUT_H,0,GL_RGBA,GL_UNSIGNED_BYTE,null)
                                     glUniform1i(glGetUniformLocation(program,"srMap"),6)
                                 }
@@ -951,7 +950,9 @@ internal class StereoRenderer(
                 return
             }
         }
-        check(glGetError() == GL_NO_ERROR && eglSwapBuffers(display,window))
+        val glErr = glGetError()
+        val swapped = eglSwapBuffers(display, window)
+        check(glErr == GL_NO_ERROR && swapped) { "GL error=$glErr swapped=$swapped eglErr=${eglGetError()}" }
         if(sample && frameId==1L && onPresented!=null) main.post { if(!closed) onPresented.invoke() }
     }
 }
