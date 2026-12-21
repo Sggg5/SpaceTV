@@ -444,37 +444,36 @@ internal class StereoRenderer(
                 return length(max(corner,vec2(0.)))+min(max(corner.x,corner.y),0.)-radius;
             }
             vec4 surround(vec2 q){
-                vec2 corner;
-                float sd=cinemaSd(q,corner);
+                // Use a pure smooth elliptical Gaussian radius (NO cinemaSd flat plateau or
+                // rectangular ridge!), so there is ZERO glowing rectangle sticking out behind the screen.
                 vec2 p=q*screenHalf;
-                float d=max(0.,sd);
-                float spreadRate=glowStyle==1 ? .55 : (glowStyle==2 ? 1.85 : (glowStyle==3 ? .85 : .78));
-                float fallRate=glowStyle==1 ? .26 : (glowStyle==2 ? 1.25 : (glowStyle==3 ? .48 : .38));
-                float sat=glowStyle==1 ? 1.45 : (glowStyle==2 ? 1.15 : (glowStyle==3 ? 1.72 : 1.26));
-                float baseGain=glowStyle==3 ? 1.26 : (glowStyle==1 ? 1.16 : 1.10);
-                // Smooth hyperbolic-tangent coordinate expansion: local colors stay vivid right
-                // beside each side (blue left, dark right, rose bottom) and melt into room fog far out.
+                float r=length(q*vec2(.66,.72));
+                float r2=r*r;
+                float spreadRate=glowStyle==1 ? .45 : (glowStyle==2 ? 1.15 : (glowStyle==3 ? .65 : .58));
+                float fallRate=glowStyle==1 ? .22 : (glowStyle==2 ? .95 : (glowStyle==3 ? .36 : .28));
+                float sat=glowStyle==1 ? 1.32 : (glowStyle==2 ? 1.08 : (glowStyle==3 ? 1.58 : 1.22));
+                float baseGain=glowStyle==3 ? 1.24 : (glowStyle==1 ? 1.16 : 1.14);
                 vec2 e=exp(clamp(q*1.55,vec2(-10.),vec2(10.)));
                 vec2 th=(e-1.)/(e+1.);
                 vec2 softUv=.5+.48*th;
-                float blurNear=.11+.08*(1.-exp(-spreadRate*d));
-                float blurFar=.24+.14*(1.-exp(-spreadRate*.6*d));
+                float blurNear=.12+.08*(1.-exp(-spreadRate*r2));
+                float blurFar=.24+.12*(1.-exp(-spreadRate*.5*r2));
                 vec3 nearBlur=sampleBlur2D(softUv,blurNear);
-                vec3 farBlur=sampleBlur2D(mix(vec2(.5),softUv,.62),blurFar);
-                vec3 light=mix(nearBlur,farBlur,smoothstep(0.,1.8,d)*.68);
+                vec3 farBlur=sampleBlur2D(mix(vec2(.5),softUv,.60),blurFar);
+                vec3 light=mix(nearBlur,farBlur,smoothstep(.3,2.4,r)*.62);
                 float luma=dot(light,vec3(.2126,.7152,.0722));
                 light=max(vec3(0.),mix(vec3(luma),light,sat));
                 float coverage=smoothstep(.85,1.45,glow);
-                float falloff=exp(-fallRate*d);
-                float edgeGlow=mix(glowStyle==2 ? .03 : .16,baseGain,falloff);
-                float farGain=mix(.10,.26,coverage);
+                float falloff=exp(-fallRate*r);
+                float edgeGlow=mix(glowStyle==2 ? .02 : .12,baseGain,falloff);
+                float farGain=mix(.06,.22,coverage);
                 float wallDist=max(abs(p.x),abs(p.y));
                 float wallBlend=smoothstep(3.45,3.96,wallDist);
                 light*=min(glow,1.15)*mix(edgeGlow,farGain,wallBlend);
                 float lumaPeak=max(light.r,max(light.g,light.b));
-                float lightAlpha=smoothstep(.01,.18,lumaPeak);
-                float alphaRate=glowStyle==1 ? .58 : (glowStyle==2 ? 1.65 : (glowStyle==3 ? .78 : .86));
-                float distAlpha=exp(-alphaRate*d)*(1.-smoothstep(1.55,3.45,d));
+                float lightAlpha=smoothstep(.01,.16,lumaPeak);
+                float alphaRate=glowStyle==1 ? .36 : (glowStyle==2 ? 1.15 : (glowStyle==3 ? .46 : .46));
+                float distAlpha=exp(-alphaRate*r)*(1.-smoothstep(1.55,3.45,r));
                 float alpha=distAlpha*min(glow/.85,1.)*lightAlpha;
                 alpha=mix(alpha,max(alpha,.975)*lightAlpha,coverage);
                 return vec4(clamp(light,0.,1.)*alpha,alpha);
@@ -485,8 +484,8 @@ internal class StereoRenderer(
                 vec2 corner;
                 float sd=cinemaSd(q,corner);
                 float shortSide=min(screenHalf.x,screenHalf.y);
-                float bottomKeep=mix(.55,1.,smoothstep(-1.,-.55,q.y));
-                float feather=max(.042*shortSide*bottomKeep,2.*max(pixel.x*screenHalf.x,pixel.y*screenHalf.y));
+                float bottomKeep=mix(.50,1.,smoothstep(-1.,-.52,q.y));
+                float feather=max(.065*shortSide*bottomKeep,2.*max(pixel.x*screenHalf.x,pixel.y*screenHalf.y));
                 if(sd<=-feather) return vec4(rgb,1.);
                 float t=smoothstep(-feather,0.,sd);
                 float edgeMix=t*t*(3.-2.*t);
