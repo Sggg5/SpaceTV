@@ -206,7 +206,7 @@ internal fun CinemaShortcut(
             if(nowAngles!=null && prevAngles!=null) {
                 val dyaw=wrapDeltaDeg(nowAngles.first-prevAngles.first)
                 val dpitch=nowAngles.second-prevAngles.second
-                tgtYaw=(tgtYaw+dyaw*1.15f).coerceIn(-90f,90f)
+                tgtYaw=(tgtYaw-dyaw*1.15f).coerceIn(-90f,90f)
                 tgtPitch=(tgtPitch+dpitch*1.15f).coerceIn(-60f,75f)
             }
             prevAngles=nowAngles
@@ -216,7 +216,7 @@ internal fun CinemaShortcut(
             val rx=deadzone(sample.rx)
             val ry=deadzone(sample.ry)
             if(dt>0f) {
-                tgtYaw=(tgtYaw+rx*65f*dt).coerceIn(-90f,90f)
+                tgtYaw=(tgtYaw-rx*65f*dt).coerceIn(-90f,90f)
                 tgtZoom=(tgtZoom+ry*60f*dt).coerceIn(50f,160f)
                 tgtDist=(tgtDist-ly*42f*dt).coerceIn(40f,120f)
                 tgtSway=(tgtSway+lx*95f*dt).coerceIn(-150f,150f)
@@ -328,7 +328,7 @@ internal fun ImmersiveShortcut(
             if(nowAngles!=null && prevAngles!=null) {
                 val dyaw=wrapDeltaDeg(nowAngles.first-prevAngles.first)
                 val dpitch=nowAngles.second-prevAngles.second
-                tgt=tgt.copy(yaw=tgt.yaw+dyaw*1.15f,pitch=tgt.pitch+dpitch*1.15f).bounded(is360)
+                tgt=tgt.copy(yaw=tgt.yaw-dyaw*1.15f,pitch=tgt.pitch+dpitch*1.15f).bounded(is360)
             }
             prevAngles=nowAngles
             // 2) Smooth frame-rate-independent thumbstick zoom/pan/move/rotate.
@@ -338,7 +338,7 @@ internal fun ImmersiveShortcut(
             val ry=deadzone(sample.ry)
             if(dt>0f) {
                 tgt=tgt.copy(
-                    yaw=tgt.yaw+rx*65f*dt,
+                    yaw=tgt.yaw-rx*65f*dt,
                     zoom=tgt.zoom+ry*.95f*dt,
                     swayX=tgt.swayX+lx*3.2f*dt,
                     moveZ=tgt.moveZ+ly*4.5f*dt
