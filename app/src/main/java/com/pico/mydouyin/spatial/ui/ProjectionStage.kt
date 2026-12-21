@@ -593,6 +593,7 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                 }
                 if(v.projection==Projection.CINEMA) {
                     SourceChoice("调屏",menu=="screen") { menu=if(menu=="screen") "" else "screen" }
+                    sides.Buttons()
                 } else {
                     SourceChoice("舒适度",menu=="comfort" || menu=="align" || menu=="more") {
                         menu=if(menu=="comfort" || menu=="align" || menu=="more") "" else "comfort"
