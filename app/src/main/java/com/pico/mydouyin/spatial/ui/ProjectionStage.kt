@@ -163,7 +163,8 @@ internal fun ProjectionScreen() {
     val displayMode=if(cinemaEyes==2) Packing.SBS.mode else view.packing.mode
     var colorUnavailable by remember(source) { mutableStateOf(false) }
     val mapColor=engine.videoColor.shader!=0 && !colorUnavailable
-    val packedMode=if(route!=StereoRoute.FLAT) 9 else if(frame!=null) when(view.packing) { Packing.MONO->8; Packing.SBS->9; Packing.TB->10 } else if(view.eyes==EyeCorrection()) (if(mapColor) 11 else 0) else when(view.packing) {
+    val needsShader=view.eyes.horizontal!=0 || view.eyes.vertical!=0 || view.eyes.sharp || view.eyes.flat || view.eyes.swap || view.eyes.enhance!=0 || view.eyes.interp || view.eyes.interpMode!=0
+    val packedMode=if(route!=StereoRoute.FLAT) 9 else if(frame!=null) when(view.packing) { Packing.MONO->8; Packing.SBS->9; Packing.TB->10 } else if(!needsShader) (if(mapColor) 11 else 0) else when(view.packing) {
         Packing.SBS -> 3
         Packing.TB -> 4
         Packing.MONO -> 5
@@ -454,7 +455,7 @@ internal fun ProjectionScreen() {
                 it.adjust(view.eyes)
             }
         } else {
-            if(output!=null) engine.attachProjection(output) else exit()
+            if(output!=null) { engine.attachProjection(output); present() } else exit()
             null
         }
         closePipeline={
