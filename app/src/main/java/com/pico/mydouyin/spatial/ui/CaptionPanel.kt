@@ -115,7 +115,7 @@ internal fun CaptionLine(modifier:Modifier=Modifier,immersive:Boolean=false) {
     val alpha=listOf(0f,.32f,.65f,1f)[captions.backgroundIndex]
     val plate=if(alpha==0f) Modifier else Modifier.background(Color.Black.copy(alpha=alpha),RoundedCornerShape(12.dp))
     Box(modifier,contentAlignment=Alignment.Center) {
-        Text(text,color=Color.White,fontSize=size.sp,lineHeight=(size+6).sp,textAlign=TextAlign.Center,
+        Text(text,color=Color(0xFFEAEAEA),fontSize=size.sp,lineHeight=(size+6).sp,textAlign=TextAlign.Center,
             modifier=plate.padding(horizontal=16.dp,vertical=6.dp))
     }
 }

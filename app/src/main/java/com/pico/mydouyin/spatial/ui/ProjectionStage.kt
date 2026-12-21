@@ -235,7 +235,7 @@ internal fun ProjectionScreen() {
                 else (if(hudVisible) -.13f else -.43f)/1.58f
         }
         captionPose?.apply {
-            val d=if(cinema) distance*.9f else 1.58f
+            val d=if(cinema) distance*.985f else 3.6f
             position=Vector3(0f,d*y,-d)
             val scale=2.3f*d/1.58f
             scaleVector=Vector3(scale,scale,1f)
