@@ -96,6 +96,8 @@ private data class TriggerStick(
     val recenter:Boolean
 )
 
+private const val TRIGGER_HOLD_MS=260L
+
 private fun deadzone(v:Float):Float=if(abs(v)<.18f || !v.isFinite()) 0f else v
 
 private fun wrapDeltaDeg(delta:Float):Float {
@@ -157,6 +159,7 @@ internal fun CinemaShortcut(
     LaunchedEffect(provider) {
         var lastNanos=0L
         var active=false
+        var holdStartMs=0L
         var clickHeld=false
         var prevAngles:ControllerEuler?=null
         var dragRight=true
@@ -166,8 +169,9 @@ internal fun CinemaShortcut(
             val now=withFrameNanos { it }
             val dt=if(lastNanos==0L) 0f else ((now-lastNanos)/1e9f).coerceIn(0f,.05f)
             lastNanos=now
+            val nowMs=SystemClock.elapsedRealtime()
             val sample=input.get()
-            if(sample==null || SystemClock.elapsedRealtime()-sample.time>200) {
+            if(sample==null || nowMs-sample.time>200) {
                 if(active) {
                     val committed=CinemaPlacement(
                         tgtDist.toInt(),tgtZoom.toInt(),tgtYaw.toInt(),tgtPitch.toInt(),tgtSway.toInt(),tgtRoll.toInt()
@@ -177,9 +181,29 @@ internal fun CinemaShortcut(
                     prevAngles=null
                     clickHeld=false
                 }
+                holdStartMs=0L
                 continue
             }
+            if(sample.recenter) {
+                if(!clickHeld) {
+                    tgtYaw=0f; tgtPitch=0f; tgtRoll=0f; tgtSway=0f
+                    curYaw=0f; curPitch=0f; curRoll=0f; curSway=0f
+                    update(latest.copy(yaw=0,pitch=0,roll=0,swayCm=0))
+                    recenter()
+                }
+                clickHeld=true
+                holdStartMs=0L
+                continue
+            }
+            clickHeld=false
+            val lx=deadzone(sample.lx)
+            val ly=deadzone(sample.ly)
+            val rx=deadzone(sample.rx)
+            val ry=deadzone(sample.ry)
+            val stickActive=lx!=0f || ly!=0f || rx!=0f || ry!=0f
             if(!active) {
+                if(holdStartMs==0L) holdStartMs=nowMs
+                if(!stickActive && nowMs-holdStartMs<TRIGGER_HOLD_MS) continue
                 active=true
                 val base=latest
                 curYaw=base.yaw.toFloat(); tgtYaw=curYaw
@@ -195,17 +219,6 @@ internal fun CinemaShortcut(
                     pose?.rotation?.let { controllerAngles(it) }
                 }.getOrNull()
             }
-            if(sample.recenter) {
-                if(!clickHeld) {
-                    tgtYaw=0f; tgtPitch=0f; tgtRoll=0f; tgtSway=0f
-                    curYaw=0f; curPitch=0f; curRoll=0f; curSway=0f
-                    update(latest.copy(yaw=0,pitch=0,roll=0,swayCm=0))
-                    recenter()
-                }
-                clickHeld=true
-                continue
-            }
-            clickHeld=false
             // 1) Grab-and-drag + wrist roll twist while holding the index trigger.
             val nowAngles=runCatching {
                 val data=provider?.latestData
@@ -222,10 +235,6 @@ internal fun CinemaShortcut(
             }
             prevAngles=nowAngles
             // 2) Smooth frame-rate-independent thumbstick adjustments while holding trigger.
-            val lx=deadzone(sample.lx)
-            val ly=deadzone(sample.ly)
-            val rx=deadzone(sample.rx)
-            val ry=deadzone(sample.ry)
             if(dt>0f) {
                 tgtYaw=(tgtYaw-rx*80f*dt).coerceIn(-90f,90f)
                 tgtZoom=(tgtZoom+ry*65f*dt).coerceIn(50f,160f)
@@ -283,6 +292,7 @@ internal fun ImmersiveShortcut(
     LaunchedEffect(provider) {
         var lastNanos=0L
         var active=false
+        var holdStartMs=0L
         var clickHeld=false
         var prevAngles:ControllerEuler?=null
         var dragRight=true
@@ -292,17 +302,38 @@ internal fun ImmersiveShortcut(
             val now=withFrameNanos { it }
             val dt=if(lastNanos==0L) 0f else ((now-lastNanos)/1e9f).coerceIn(0f,.05f)
             lastNanos=now
+            val nowMs=SystemClock.elapsedRealtime()
             val sample=input.get()
-            if(sample==null || SystemClock.elapsedRealtime()-sample.time>200) {
+            if(sample==null || nowMs-sample.time>200) {
                 if(active) {
                     update(tgt.bounded(is360))
                     active=false
                     prevAngles=null
                     clickHeld=false
                 }
+                holdStartMs=0L
                 continue
             }
+            if(sample.recenter) {
+                if(!clickHeld) {
+                    cur=ImmersivePose()
+                    tgt=ImmersivePose()
+                    update(cur)
+                    recenter()
+                }
+                clickHeld=true
+                holdStartMs=0L
+                continue
+            }
+            clickHeld=false
+            val lx=deadzone(sample.lx)
+            val ly=deadzone(sample.ly)
+            val rx=deadzone(sample.rx)
+            val ry=deadzone(sample.ry)
+            val stickActive=lx!=0f || ly!=0f || rx!=0f || ry!=0f
             if(!active) {
+                if(holdStartMs==0L) holdStartMs=nowMs
+                if(!stickActive && nowMs-holdStartMs<TRIGGER_HOLD_MS) continue
                 active=true
                 cur=latest
                 tgt=latest
@@ -313,17 +344,6 @@ internal fun ImmersiveShortcut(
                     p?.rotation?.let { controllerAngles(it) }
                 }.getOrNull()
             }
-            if(sample.recenter) {
-                if(!clickHeld) {
-                    cur=ImmersivePose()
-                    tgt=ImmersivePose()
-                    update(cur)
-                    recenter()
-                }
-                clickHeld=true
-                continue
-            }
-            clickHeld=false
             // 1) Grab-and-drag view by waving/rotating the controller while holding index trigger.
             val nowAngles=runCatching {
                 val data=provider?.latestData
@@ -337,10 +357,6 @@ internal fun ImmersiveShortcut(
             }
             prevAngles=nowAngles
             // 2) Smooth frame-rate-independent thumbstick zoom/pan/move/rotate.
-            val lx=deadzone(sample.lx)
-            val ly=deadzone(sample.ly)
-            val rx=deadzone(sample.rx)
-            val ry=deadzone(sample.ry)
             if(dt>0f) {
                 tgt=tgt.copy(
                     yaw=tgt.yaw-rx*80f*dt,
