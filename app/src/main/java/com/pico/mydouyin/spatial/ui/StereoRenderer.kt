@@ -425,16 +425,18 @@ internal class StereoRenderer(
                 vec3 sum=vec3(0.);
                 vec3 energy=vec3(0.);
                 float total=0.;
-                for(int i=-2;i<=2;i++){
-                    float t=float(i)*.5;
-                    float w=exp(-2.2*t*t);
+                // Wide 9-tap Gaussian filter melts point lights/spotlights into a silky ambient
+                // wash instead of projecting sharp radial zebra stripes onto the room.
+                for(int i=-4;i<=4;i++){
+                    float t=float(i)*.25;
+                    float w=exp(-2.0*t*t);
                     vec2 uvTap=clamp(center+tangent*(t*radius),vec2(.015),vec2(.985));
                     vec3 v=texture2D(depthMap,uvTap).rgb;
                     sum+=v*w;
                     energy+=v*v*w;
                     total+=w;
                 }
-                return mix(sum/total,sqrt(energy/total),.35);
+                return mix(sum/total,sqrt(energy/total),.32);
             }
             vec3 samplePerimeterRing(){
                 // 12 fixed samples around the 4 outer edges so closed walls match seamlessly.
@@ -451,7 +453,7 @@ internal class StereoRenderer(
                 }
                 return mix(sum/12.,sqrt(energy/12.),.35);
             }
-            float cinemaRadius(){ return .105*min(screenHalf.x,screenHalf.y); }
+            float cinemaRadius(){ return .145*min(screenHalf.x,screenHalf.y); }
             float cinemaSd(vec2 q, out vec2 corner){
                 float radius=cinemaRadius();
                 corner=(abs(q)-1.)*screenHalf+radius;
@@ -482,14 +484,14 @@ internal class StereoRenderer(
                 float wallDist=max(abs(q.x*screenHalf.x),abs(q.y*screenHalf.y));
                 float wallBlend=smoothstep(3.55,3.96,wallDist);
                 vec2 borderUv=anchor*.5+.5;
-                float tangRadius=(glowStyle==1 ? .06 : .025)+(glowStyle==1 ? .42 : (glowStyle==2 ? .18 : .30))*spread;
-                vec3 nearLight=sampleEdge(borderUv,tangent,tangRadius,.03+.04*spread,normal);
-                vec3 midLight=sampleEdge(borderUv,tangent,tangRadius*1.55,.08+.09*spread,normal);
-                vec3 rayLight=mix(nearLight,midLight,(glowStyle==1 ? .45 : .28)*spread);
+                float tangRadius=(glowStyle==1 ? .18 : .14)+(glowStyle==1 ? .68 : (glowStyle==2 ? .32 : .56))*spread;
+                vec3 nearLight=sampleEdge(borderUv,tangent,tangRadius,.028+.035*spread,normal);
+                vec3 midLight=sampleEdge(borderUv,tangent,tangRadius*1.65,.055+.065*spread,normal);
+                vec3 rayLight=mix(nearLight,midLight,.30+.22*spread);
                 vec3 ringLight=samplePerimeterRing();
                 // Blend softly toward the perimeter average at wider distances so dark hair
                 // or shadowed edges don't carve sharp rectangular cutouts into the halo.
-                vec3 light=mix(rayLight,ringLight,max(wallBlend,smoothstep(.15,1.25,d)*.32));
+                vec3 light=mix(rayLight,ringLight,max(wallBlend,smoothstep(.20,1.35,d)*.24));
                 float luma=dot(light,vec3(.2126,.7152,.0722));
                 light=max(vec3(0.),mix(vec3(luma),light,sat));
                 float coverage=smoothstep(.85,1.45,glow);
@@ -497,7 +499,7 @@ internal class StereoRenderer(
                 float farGain=mix(.08,.22,coverage);
                 light*=min(glow,1.15)*mix(edgeGlow,farGain,wallBlend);
                 float lumaPeak=max(light.r,max(light.g,light.b));
-                float lightAlpha=smoothstep(.012,.18,lumaPeak);
+                float lightAlpha=smoothstep(.01,.18,lumaPeak);
                 float alphaRate=glowStyle==1 ? .75 : (glowStyle==2 ? 1.95 : (glowStyle==3 ? .95 : 1.10));
                 float distAlpha=exp(-alphaRate*d)*(1.-smoothstep(1.35,3.15,d));
                 // Modulate opacity by actual light brightness so dark/letterboxed video edges
@@ -507,18 +509,18 @@ internal class StereoRenderer(
                 return vec4(clamp(light,0.,1.)*alpha,alpha);
             }
             vec4 cinemaEdge(vec2 q,vec3 rgb,bool guardRow){
-                // Equal physical radius on both axes and both eyes.
-                // Pure single-premultiplied alpha feather melts straight into the 360° glow dome
-                // behind the movie with zero dark border ring or mismatched rectangle seam.
+                // Apple Spatial Video-style wide silky feathered vignette melts the screen border
+                // seamlessly into the surrounding room and ambient glow cloud (zero sharp cut).
                 vec2 corner;
                 float sd=cinemaSd(q,corner);
                 float shortSide=min(screenHalf.x,screenHalf.y);
-                float feather=max(.048*shortSide,2.*max(pixel.x*screenHalf.x,pixel.y*screenHalf.y));
+                float feather=max(.165*shortSide,2.*max(pixel.x*screenHalf.x,pixel.y*screenHalf.y));
                 if(sd<=-feather) return vec4(rgb,1.);
                 float t=smoothstep(-feather,0.,sd);
                 float edgeMix=t*t*(3.-2.*t);
+                float softAlpha=pow(max(0.,1.-edgeMix),1.35);
                 // Keep the guard strip opaque for seam protection.
-                float alpha=guardRow ? 1. : (1.-edgeMix);
+                float alpha=guardRow ? 1. : softAlpha;
                 return vec4(rgb*alpha,alpha);
             }
             vec4 readEye(vec2 p, vec2 lo, vec2 hi){
