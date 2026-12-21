@@ -245,41 +245,59 @@ internal class StereoRenderer(
                 }
                 return mix(sum/12.,sqrt(energy/12.),.35);
             }
+            float cinemaRadius(){ return .105*min(screenHalf.x,screenHalf.y); }
+            float cinemaSd(vec2 q, out vec2 corner){
+                float radius=cinemaRadius();
+                corner=(abs(q)-1.)*screenHalf+radius;
+                return length(max(corner,vec2(0.)))+min(max(corner.x,corner.y),0.)-radius;
+            }
             vec4 surround(vec2 q){
-                vec2 anchor=clamp(q,-1.,1.);
-                vec2 rawOut=max(abs(q)-1.,0.);
-                vec2 outside=rawOut*screenHalf;
-                float d=length(outside);
-                float spread=1.-exp(-1.35*d);
-                float farBlend=smoothstep(1.35,3.75,length(q*screenHalf));
-                // Outward normal at the closest screen boundary point (safe at corners/inside).
-                vec2 normal=d>1.e-4 ? (sign(q)*rawOut)/max(length(rawOut),1.e-4) : vec2(0.);
+                vec2 corner;
+                float sd=cinemaSd(q,corner);
+                float d=max(0.,sd);
+                float spread=1.-exp(-1.05*d);
+                float falloff=exp(-.55*d);
+                // Continuous radial normal from the rounded rectangle, so rounded corners
+                // and outer corner quads fan smoothly outward without creases or dead pixels.
+                vec2 cDir=max(corner,vec2(0.));
+                vec2 normal=length(cDir)>1.e-4 ? normalize(cDir)*sign(q) :
+                    (abs(q.x)*screenHalf.x>abs(q.y)*screenHalf.y ? vec2(sign(q.x),0.) : vec2(0.,sign(q.y)));
                 vec2 tangent=vec2(-normal.y,normal.x);
-                // Anchor on the border strip and widen tangentially as light radiates outward.
+                // Blend closest border point with ray projection across the far corners
+                // so pigments fan out toward all sides instead of pinning to one corner texel.
+                vec2 clampAnchor=clamp(q,-1.,1.);
+                vec2 rayAnchor=q/max(1.,max(abs(q.x),abs(q.y)));
+                vec2 anchor=mix(clampAnchor,rayAnchor,smoothstep(0.,.8,d)*.45);
+                // Only converge at the very outer box-wall seam so visible glow never pools.
+                float wallDist=max(abs(q.x*screenHalf.x),abs(q.y*screenHalf.y));
+                float wallBlend=smoothstep(3.55,3.96,wallDist);
                 vec2 borderUv=anchor*.5+.5;
-                float tangRadius=.035+.24*spread;
-                vec3 nearLight=sampleEdge(borderUv,tangent,tangRadius,.035+.055*spread,normal);
-                vec3 midLight=sampleEdge(borderUv,tangent,tangRadius*1.45,.10+.12*spread,normal);
-                vec3 rayLight=mix(nearLight,midLight,.32*spread);
-                vec3 light=mix(rayLight,samplePerimeterRing(),farBlend);
+                float tangRadius=.025+.30*spread;
+                vec3 nearLight=sampleEdge(borderUv,tangent,tangRadius,.03+.04*spread,normal);
+                vec3 midLight=sampleEdge(borderUv,tangent,tangRadius*1.55,.08+.09*spread,normal);
+                vec3 rayLight=mix(nearLight,midLight,.28*spread);
+                vec3 light=mix(rayLight,samplePerimeterRing(),wallBlend);
                 float luma=dot(light,vec3(.2126,.7152,.0722));
                 light=max(vec3(0.),mix(vec3(luma),light,1.22));
-                light*=min(glow,1.15)*mix(1.08-.40*spread,.52,farBlend);
-                float alpha=(1.-.58*spread)*(1.-smoothstep(1.05,2.98,d));
                 float coverage=smoothstep(.85,1.45,glow);
+                float edgeGlow=mix(.14,1.08,falloff);
+                float farGain=mix(.08,.22,coverage);
+                light*=min(glow,1.15)*mix(edgeGlow,farGain,wallBlend);
+                float alpha=exp(-1.10*d)*(1.-smoothstep(1.35,3.15,d));
                 alpha=mix(alpha*min(glow/.85,1.),max(alpha,.975),coverage);
-                alpha=mix(1.,alpha,smoothstep(0.,.20,d));
+                alpha=mix(1.,alpha,smoothstep(0.,.16,d));
                 return vec4(clamp(light,0.,1.)*alpha,alpha);
             }
             vec3 cinemaEdge(vec2 q,vec3 rgb){
-                // Equal physical radius on both axes and both eyes.
+                // Equal physical radius on both axes and both eyes, anti-aliased seamlessly
+                // into the exact same rounded-SDF surround glow.
+                vec2 corner;
+                float sd=cinemaSd(q,corner);
                 float shortSide=min(screenHalf.x,screenHalf.y);
-                float radius=.105*shortSide;
-                vec2 d=(abs(q)-1.)*screenHalf+radius;
-                float sd=length(max(d,vec2(0.)))+min(max(d.x,d.y),0.)-radius;
-                float feather=max(.024*shortSide,2.*max(pixel.x*screenHalf.x,pixel.y*screenHalf.y));
+                float feather=max(.022*shortSide,2.*max(pixel.x*screenHalf.x,pixel.y*screenHalf.y));
                 if(sd<=-feather) return rgb;
-                return mix(rgb,surround(q).rgb,smoothstep(-feather,0.,sd));
+                vec3 outer=surround(q).rgb;
+                return mix(rgb,outer,smoothstep(-feather,0.,sd));
             }
             vec4 readEye(vec2 p, vec2 lo, vec2 hi){
                 vec2 q=clamp(p,lo,hi);

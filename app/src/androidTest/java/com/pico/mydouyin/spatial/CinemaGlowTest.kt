@@ -113,6 +113,12 @@ class CinemaGlowTest {
                 check(botB>botR+40) { "bottom glow should be blue: r=$botR b=$botB" }
                 check(leftG>leftR+40) { "left glow should be green: r=$leftR g=$leftG" }
                 check(rightR>rightB+40) { "right glow should be yellow: r=$rightR b=$rightB" }
+                // Further out (around 2.6 units), each side must still keep its own pigment
+                // rather than collapsing into a single pooled haze, while decaying smoothly.
+                val farTopR=ch(192,65,0); val farTopB=ch(192,65,2)
+                val farBotR=ch(192,319,0); val farBotB=ch(192,319,2)
+                check(farTopR>farTopB && farTopR<topR) { "far top should stay red & fade: near=$topR farR=$farTopR farB=$farTopB" }
+                check(farBotB>farBotR && farBotB<botB) { "far bottom should stay blue & fade: near=$botB farR=$farBotR farB=$farBotB" }
             }
         } finally {
             renderer.close { ended.countDown() }
