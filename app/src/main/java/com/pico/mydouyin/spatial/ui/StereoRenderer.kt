@@ -501,15 +501,15 @@ internal class StereoRenderer(
             }
             vec4 cinemaEdge(vec2 q,vec3 rgb,bool guardRow){
                 // Equal physical radius on both axes and both eyes.
-                // Outside the rounded arc on the actual movie quad, fade alpha to 0
-                // so the seamless 360° glow dome shows through cleanly with ZERO square frame!
+                // Soft feathered transition melts the movie border smoothly into the 360° glow dome.
                 vec2 corner;
                 float sd=cinemaSd(q,corner);
                 float shortSide=min(screenHalf.x,screenHalf.y);
-                float feather=max(.022*shortSide,2.*max(pixel.x*screenHalf.x,pixel.y*screenHalf.y));
+                float feather=max(.068*shortSide,2.*max(pixel.x*screenHalf.x,pixel.y*screenHalf.y));
                 if(sd<=-feather) return vec4(rgb,1.);
                 vec3 outer=surround(q).rgb;
-                float edgeMix=smoothstep(-feather,0.,sd);
+                float t=smoothstep(-feather,0.,sd);
+                float edgeMix=t*t*(3.-2.*t);
                 vec3 blended=mix(rgb,outer,edgeMix);
                 // Keep the guard strip opaque for seam protection.
                 float alpha=guardRow ? 1. : (1.-edgeMix);

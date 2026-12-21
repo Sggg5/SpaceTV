@@ -502,61 +502,9 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
     },verticalArrangement=Arrangement.Bottom,horizontalAlignment=Alignment.CenterHorizontally) {
         Column(Modifier.fillMaxWidth().cinemaSurface().padding(14.dp),
             horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            if(menu=="" && v.projection==Projection.CINEMA) {
-                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    SourceChoice("调屏",true) { menu="screen" }
-                    SourceChoice("模式 / 光晕") { menu="format" }
-                    SourceChoice(if(route==StereoRoute.FLAT) "3D" else "3D 已开启",route!=StereoRoute.FLAT) { menu="3d" }
-                    sides.Buttons()
-                }
-            }
             if(menu=="screen" && v.projection==Projection.CINEMA) CinemaAdjustment(placement,place,center) { menu="" }
-            if(menu=="3d" && v.projection==Projection.CINEMA) {
-                Row(horizontalArrangement=Arrangement.spacedBy(7.dp)) {
-                    SourceChoice("普通 2D",route==StereoRoute.FLAT && v.packing==Packing.MONO) { choose3D(Packing.MONO,false) }
-                    SourceChoice("转 3D",route!=StereoRoute.FLAT) { choose3D(Packing.MONO,true) }
-                    SourceChoice("左右 3D",v.packing==Packing.SBS) { choose3D(Packing.SBS,false) }
-                    SourceChoice("上下 3D",v.packing==Packing.TB) { choose3D(Packing.TB,false) }
-                    SourceChoice("完成",true) { menu="" }
-                }
-                if(route==StereoRoute.PICO) Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Text("PICO 立体强度",color=GlassInk)
-                    PicoStrength.entries.forEach { level -> SourceChoice(level.label,strength.selected==level) { strength.select(level) } }
-                } else if(route==StereoRoute.AI) Text("AI 立体转换",color=GlassSecondary)
-            } else if(menu=="captions") CaptionOptions() else if(menu=="format") {
+            if(menu=="quality") {
                 Text("解码分辨率  ${engine.videoWidth} × ${engine.videoHeight} · ${engine.videoColor.label}",color=GlassSecondary)
-                Text("按住扳机晃动手柄可上下左右拖视角；右摇杆上下缩放/左右转向，左摇杆前后移动/左右平移，按摇杆回正。",color=GlassSecondary)
-                Row(horizontalArrangement=Arrangement.spacedBy(7.dp)) {
-                    Projection.entries.forEach { mode ->
-                        SourceChoice(mode.label,v.projection==mode) {
-                            val packing=when {
-                                mode==Projection.CINEMA -> Packing.MONO
-                                v.projection==Projection.CINEMA && mode==Projection.HALF -> Packing.SBS
-                                else -> v.packing
-                            }
-                            set(v.copy(projection=mode,packing=packing,eyes=EyeCorrection(glow=v.eyes.glow,enhance=v.eyes.enhance,interp=v.eyes.interp,interpMode=v.eyes.interpMode),zoom=100))
-                        }
-                    }
-                    SourceChoice("完成") { menu="" }
-                }
-                Row(horizontalArrangement=Arrangement.spacedBy(7.dp)) {
-                    if(v.projection==Projection.CINEMA) {
-                        Text("光晕",color=GlassInk)
-                        listOf("柔和" to .52f,"标准" to .85f,"浓郁" to 1.15f,"沉浸" to 1.45f).forEach { (label,level) ->
-                            SourceChoice(label,v.eyes.glow==level) { set(v.copy(eyes=v.eyes.copy(glow=level))) }
-                        }
-                    } else Packing.entries.forEach { p -> SourceChoice(p.label,v.packing==p) { set(v.copy(packing=p,eyes=EyeCorrection(glow=v.eyes.glow,glowStyle=v.eyes.glowStyle,sharp=v.eyes.sharp,enhance=v.eyes.enhance,interp=v.eyes.interp,interpMode=v.eyes.interpMode))) } }
-                    if(v.packing!=Packing.MONO) SourceChoice("交换左右眼",v.eyes.swap) { set(v.copy(eyes=v.eyes.copy(swap=!v.eyes.swap))) }
-                    if(v.projection==Projection.FISH) SourceChoice("${v.fov}°") {
-                        set(v.copy(fov=when(v.fov){180->190;190->200;200->220;else->180}))
-                    }
-                }
-                if(v.projection==Projection.CINEMA) Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Text("风格",color=GlassInk)
-                    listOf("扩散" to 0,"极光" to 1,"聚焦" to 2,"霓虹" to 3).forEach { (label,style) ->
-                        SourceChoice(label,v.eyes.glowStyle==style) { set(v.copy(eyes=v.eyes.copy(glowStyle=style))) }
-                    }
-                }
                 Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
                     Text("超分",color=GlassInk)
                     listOf("关闭" to 0,"CAS 锐化" to 1,"SGSR 超分" to 2,"Anime4K" to 3,"AI 超分" to 4).forEach { (label,mode) ->
@@ -568,6 +516,51 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                     listOf("关闭" to 0,"MEMC 2×" to 1,"RIFE AI" to 2).forEach { (label,mode) ->
                         SourceChoice(label,v.eyes.interpMode==mode) {
                             set(v.copy(eyes=v.eyes.copy(interp=mode!=0,interpMode=mode)))
+                        }
+                    }
+                    SourceChoice("完成",true) { menu="" }
+                }
+            } else if(menu=="captions") CaptionOptions() else if(menu=="format") {
+                Row(horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+                    Projection.entries.forEach { mode ->
+                        SourceChoice(mode.label,v.projection==mode) {
+                            val packing=when {
+                                mode==Projection.CINEMA -> Packing.MONO
+                                v.projection==Projection.CINEMA && mode==Projection.HALF -> Packing.SBS
+                                else -> v.packing
+                            }
+                            set(v.copy(projection=mode,packing=packing,eyes=EyeCorrection(glow=v.eyes.glow,glowStyle=v.eyes.glowStyle,enhance=v.eyes.enhance,interp=v.eyes.interp,interpMode=v.eyes.interpMode),zoom=100))
+                        }
+                    }
+                    SourceChoice("完成",true) { menu="" }
+                }
+                Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
+                    if(v.projection==Projection.CINEMA) {
+                        SourceChoice("普通 2D",route==StereoRoute.FLAT && v.packing==Packing.MONO) { choose3D(Packing.MONO,false) }
+                        SourceChoice("转 3D",route!=StereoRoute.FLAT) { choose3D(Packing.MONO,true) }
+                        SourceChoice("左右 3D",v.packing==Packing.SBS) { choose3D(Packing.SBS,false) }
+                        SourceChoice("上下 3D",v.packing==Packing.TB) { choose3D(Packing.TB,false) }
+                    } else Packing.entries.forEach { p -> SourceChoice(p.label,v.packing==p) { set(v.copy(packing=p,eyes=EyeCorrection(glow=v.eyes.glow,glowStyle=v.eyes.glowStyle,sharp=v.eyes.sharp,enhance=v.eyes.enhance,interp=v.eyes.interp,interpMode=v.eyes.interpMode))) } }
+                    if(v.packing!=Packing.MONO) SourceChoice("交换左右眼",v.eyes.swap) { set(v.copy(eyes=v.eyes.copy(swap=!v.eyes.swap))) }
+                    if(v.projection==Projection.FISH) SourceChoice("${v.fov}°") {
+                        set(v.copy(fov=when(v.fov){180->190;190->200;200->220;else->180}))
+                    }
+                }
+                if(v.projection==Projection.CINEMA && route==StereoRoute.PICO) Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text("PICO 立体强度",color=GlassInk)
+                    PicoStrength.entries.forEach { level -> SourceChoice(level.label,strength.selected==level) { strength.select(level) } }
+                } else if(v.projection==Projection.CINEMA && route==StereoRoute.AI) Text("AI 立体转换",color=GlassSecondary)
+                if(v.projection==Projection.CINEMA) {
+                    Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Text("光晕",color=GlassInk)
+                        listOf("柔和" to .52f,"标准" to .85f,"浓郁" to 1.15f,"沉浸" to 1.45f).forEach { (label,level) ->
+                            SourceChoice(label,v.eyes.glow==level) { set(v.copy(eyes=v.eyes.copy(glow=level))) }
+                        }
+                    }
+                    Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Text("风格",color=GlassInk)
+                        listOf("扩散" to 0,"极光" to 1,"聚焦" to 2,"霓虹" to 3).forEach { (label,style) ->
+                            SourceChoice(label,v.eyes.glowStyle==style) { set(v.copy(eyes=v.eyes.copy(glowStyle=style))) }
                         }
                     }
                 }
@@ -587,16 +580,25 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                     Text(formatDurationMs(duration),color=GlassInk)
                 }
             }
-            Row(horizontalArrangement=Arrangement.spacedBy(7.dp)) {
-                SourceChoice(if(v.projection==Projection.CINEMA) "氛围影院" else "视频格式 · ${v.projection.label} ${v.packing.label}",menu=="format") {
+            Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
+                if(engine.durationMs>0) SourceChoice("−10秒") { engine.seekTo((engine.positionMs-10000).coerceAtLeast(0)) }
+                SourceChoice(if(engine.isPlaying) "暂停" else "播放",true) { engine.togglePlayPause() }
+                if(engine.durationMs>0) SourceChoice("+10秒") { engine.seekTo((engine.positionMs+10000).coerceAtMost(engine.durationMs)) }
+                SourceChoice("字幕",menu=="captions") { menu=if(menu=="captions") "" else "captions" }
+                SourceChoice("画质",menu=="quality" || v.eyes.enhance!=0 || v.eyes.interpMode!=0) {
+                    menu=if(menu=="quality") "" else "quality"
+                }
+                SourceChoice(if(v.projection==Projection.CINEMA) "画面 / 3D" else "画面 · ${v.projection.label}",menu=="format") {
                     menu=if(menu=="format") "" else "format"
                 }
-                SourceChoice("舒适度",menu=="comfort" || menu=="align" || menu=="more") { menu=if(menu=="comfort" || menu=="align" || menu=="more") "" else "comfort" }
-                SourceChoice("字幕 / 音轨",menu=="captions") { menu=if(menu=="captions") "" else "captions" }
-                if(engine.durationMs>0) SourceChoice("−10秒") { engine.seekTo((engine.positionMs-10000).coerceAtLeast(0)) }
-                SourceChoice(if(engine.isPlaying) "暂停" else "播放") { engine.togglePlayPause() }
-                if(engine.durationMs>0) SourceChoice("+10秒") { engine.seekTo((engine.positionMs+10000).coerceAtMost(engine.durationMs)) }
-                SourceChoice("退出沉浸",true,exit)
+                if(v.projection==Projection.CINEMA) {
+                    SourceChoice("调屏",menu=="screen") { menu=if(menu=="screen") "" else "screen" }
+                } else {
+                    SourceChoice("舒适度",menu=="comfort" || menu=="align" || menu=="more") {
+                        menu=if(menu=="comfort" || menu=="align" || menu=="more") "" else "comfort"
+                    }
+                }
+                SourceChoice("退出",false,exit)
             }
         }
     }
