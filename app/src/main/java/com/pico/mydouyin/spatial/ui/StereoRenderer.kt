@@ -185,12 +185,28 @@ internal class StereoRenderer(
         glVertexAttribPointer(mainPos, 2, GL_FLOAT, false, 0, vertices)
     }
 
-    private fun renderInterpMidpoint(scheduledId: Long) {
-        if (closed || !correction.interp || frameId != scheduledId || interpProgram == 0 || interpFrames < 2) return
+    private fun drawInterpFrame(tVal: Float, drawGlow: Boolean) {
         val prevTex = interpTex[1 - interpIdx]
         val currTex = interpTex[interpIdx]
         val movieH = cinema?.height ?: outputHeight
         glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        if (drawGlow && cinema != null) {
+            val eyes = if (packedMode == 9 || packedMode == 10) 2 else 1
+            glUseProgram(program)
+            val mainPos = glGetAttribLocation(program, "position")
+            glEnableVertexAttribArray(mainPos)
+            glVertexAttribPointer(mainPos, 2, GL_FLOAT, false, 0, vertices)
+            glUniform2f(glGetUniformLocation(program, "screenHalf"), cinema.x, cinema.y)
+            glUniform1f(glGetUniformLocation(program, "glow"), correction.glow)
+            glUniform1f(glGetUniformLocation(program, "videoScale"), (cinema.height + VIDEO_GUARD).toFloat() / cinema.height)
+            glUniform1i(glGetUniformLocation(program, "lightPacking"), packedMode)
+            repeat(eyes) { eye ->
+                glUniform1i(glGetUniformLocation(program, "cinemaEye"), eye)
+                glViewport(eye * cinema.width, cinema.height + VIDEO_GUARD, LIGHT_SIZE, LIGHT_SIZE)
+                glUniform1i(glGetUniformLocation(program, "mode"), 7)
+                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+            }
+        }
         glViewport(0, 0, outputWidth, movieH)
         glUseProgram(interpProgram)
         val pos = glGetAttribLocation(interpProgram, "position")
@@ -203,7 +219,7 @@ internal class StereoRenderer(
         glBindTexture(GL_TEXTURE_2D, currTex)
         glUniform1i(glGetUniformLocation(interpProgram, "currTex"), 4)
         glUniform2f(glGetUniformLocation(interpProgram, "texel"), 1f / interpW, 1f / interpH)
-        glUniform1f(glGetUniformLocation(interpProgram, "t"), 0.5f)
+        glUniform1f(glGetUniformLocation(interpProgram, "t"), tVal)
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
         glActiveTexture(GL_TEXTURE0)
         glUseProgram(program)
@@ -211,6 +227,13 @@ internal class StereoRenderer(
         glEnableVertexAttribArray(mainPos)
         glVertexAttribPointer(mainPos, 2, GL_FLOAT, false, 0, vertices)
         check(glGetError() == GL_NO_ERROR && eglSwapBuffers(display, window))
+    }
+
+    private fun renderInterpReal(scheduledId: Long) {
+        if (closed || !correction.interp || frameId != scheduledId || interpProgram == 0) return
+        // Always advance strictly forward in time: midpoint (N-0.5) was presented first,
+        // now present real frame (N) with full enhance/cinema pass.
+        render(false, forceDirect = true)
     }
 
     fun adjust(next:EyeCorrection) {
@@ -684,7 +707,7 @@ internal class StereoRenderer(
         check(glGetError() == GL_NO_ERROR)
     }
 
-    private fun render(sample: Boolean) {
+    private fun render(sample: Boolean, forceDirect: Boolean = false) {
         fun draw(mode: Int, width: Int, height: Int, bottom:Int=0, left:Int=0) {
             glViewport(left,bottom,width,height)
             glUniform1i(glGetUniformLocation(program,"mode"),mode)
@@ -751,8 +774,11 @@ internal class StereoRenderer(
                 draw(packedMode,cinema.width,cinema.height+VIDEO_GUARD,0,eye*cinema.width)
             }
         } else draw(if (packedMode!=0) packedMode else if (hasDepth) 2 else 1,outputWidth,outputHeight)
-        check(glGetError() == GL_NO_ERROR && eglSwapBuffers(display,window))
-        if (sample && correction.interp && packedMode != 0) {
+
+        // Monotonic forward-in-time MEMC:
+        // When real frame N arrives, capture it into interpTex, emit midpoint (N-0.5) FIRST,
+        // then schedule real frame (N) half an interval later -> N-0.5, N, N+0.5, N+1 (ZERO backward jump!).
+        if (sample && !forceDirect && correction.interp && packedMode != 0) {
             ensureInterp()
             if (interpPrevTime > 0L) {
                 val delta = (now - interpPrevTime).toFloat()
@@ -770,13 +796,17 @@ internal class StereoRenderer(
             interpFrames++
             interpPending?.let { gl.removeCallbacks(it) }
             if (interpFrames >= 2 && interpIntervalMs in 26f..85f) {
+                drawInterpFrame(0.5f, drawGlow = cinema != null)
                 val scheduledId = frameId
-                val r = Runnable { guarded { renderInterpMidpoint(scheduledId) } }
+                val r = Runnable { guarded { renderInterpReal(scheduledId) } }
                 interpPending = r
                 val delayMs = (interpIntervalMs * 0.5f).toLong().coerceIn(13L, 40L)
                 gl.postDelayed(r, delayMs)
+                if(sample && frameId==1L && onPresented!=null) main.post { if(!closed) onPresented.invoke() }
+                return
             }
         }
+        check(glGetError() == GL_NO_ERROR && eglSwapBuffers(display,window))
         if(sample && frameId==1L && onPresented!=null) main.post { if(!closed) onPresented.invoke() }
     }
 }
