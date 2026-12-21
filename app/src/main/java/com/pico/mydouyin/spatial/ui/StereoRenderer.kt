@@ -420,45 +420,26 @@ internal class StereoRenderer(
             uniform float videoScale;
             // q is measured in screen half-extents. Sample the actual perimeter
             // pigments at the closest screen edge and radiate them outward.
-            // Sample the movie perimeter at polar angle theta (0=+X, PI/2=+Y) with a wide
-            // Gaussian fan so the 360° dome is a silky, continuous radial color cloud with
-            // ZERO rectangular creases, ZERO sticking-out box edge, and ZERO zebra stripes.
-            vec3 samplePolarEdge(float theta, float arcHalf, float inset){
+            // Ultra-soft 2D Gaussian ambient wash (matches reference Vision/Spatial player look):
+            // samples the entire frame with a wide low-frequency blur biased subtly toward q's
+            // quadrant so the whole room glows in silky pastel fog with ZERO rays, ZERO stripes,
+            // and ZERO rectangular halo outlines.
+            vec3 sampleAmbientWash(vec2 dir, float bias){
+                vec2 center=clamp(vec2(.5)+dir*bias,vec2(.18),vec2(.82));
                 vec3 sum=vec3(0.);
-                vec3 energy=vec3(0.);
                 float total=0.;
-                for(int i=-4;i<=4;i++){
-                    float t=float(i)*.25;
-                    float a=theta+t*arcHalf;
-                    vec2 dir=vec2(cos(a),sin(a));
-                    // Map unit direction smoothly to the perimeter of [0,1]^2.
-                    float m=max(abs(dir.x),abs(dir.y));
-                    vec2 p=dir/max(m,1.e-4);
-                    vec2 uvTap=clamp(p*(.5-inset)+.5,vec2(.015),vec2(.985));
-                    float w=exp(-1.9*t*t);
-                    vec3 v=texture2D(depthMap,uvTap).rgb;
-                    sum+=v*w;
-                    energy+=v*v*w;
-                    total+=w;
+                for(int ix=-2;ix<=2;ix++){
+                    for(int iy=-2;iy<=2;iy++){
+                        vec2 off=vec2(float(ix),float(iy))*.19;
+                        float w=exp(-2.1*dot(off,off)/(.19*.19*4.));
+                        vec2 uvTap=clamp(center+off,vec2(.02),vec2(.98));
+                        sum+=texture2D(depthMap,uvTap).rgb*w;
+                        total+=w;
+                    }
                 }
-                return mix(sum/total,sqrt(energy/total),.30);
+                return sum/total;
             }
-            vec3 samplePerimeterRing(){
-                // 12 fixed samples around the 4 outer edges so closed walls match seamlessly.
-                vec3 sum=vec3(0.);
-                vec3 energy=vec3(0.);
-                for(int i=0;i<3;i++){
-                    float s=(float(i)+.5)/3.;
-                    vec3 c0=texture2D(depthMap,vec2(s,.045)).rgb;
-                    vec3 c1=texture2D(depthMap,vec2(s,.955)).rgb;
-                    vec3 c2=texture2D(depthMap,vec2(.045,s)).rgb;
-                    vec3 c3=texture2D(depthMap,vec2(.955,s)).rgb;
-                    sum+=c0+c1+c2+c3;
-                    energy+=c0*c0+c1*c1+c2*c2+c3*c3;
-                }
-                return mix(sum/12.,sqrt(energy/12.),.35);
-            }
-            float cinemaRadius(){ return .115*min(screenHalf.x,screenHalf.y); }
+            float cinemaRadius(){ return .085*min(screenHalf.x,screenHalf.y); }
             float cinemaSd(vec2 q, out vec2 corner){
                 float radius=cinemaRadius();
                 corner=(abs(q)-1.)*screenHalf+radius;
@@ -467,48 +448,48 @@ internal class StereoRenderer(
             vec4 surround(vec2 q){
                 vec2 corner;
                 float sd=cinemaSd(q,corner);
-                float d=max(0.,sd);
-                float spreadRate=glowStyle==1 ? .65 : (glowStyle==2 ? 2.1 : (glowStyle==3 ? .95 : 1.05));
-                float fallRate=glowStyle==1 ? .32 : (glowStyle==2 ? 1.65 : (glowStyle==3 ? .75 : .55));
-                float sat=glowStyle==1 ? 1.42 : (glowStyle==2 ? 1.15 : (glowStyle==3 ? 1.75 : 1.22));
-                float baseGain=glowStyle==3 ? 1.24 : (glowStyle==1 ? 1.14 : 1.08);
-                float spread=1.-exp(-spreadRate*d);
-                float falloff=exp(-fallRate*d);
-                // Smooth polar direction (zero 45° corners or mismatched dome-rectangle edges).
+                // Smooth elliptical radial distance (NO rectangular box shape on the glow dome!).
                 vec2 p=q*screenHalf;
-                float theta=atan(p.y,p.x);
-                float arcHalf=(glowStyle==1 ? .48 : .34)+(glowStyle==1 ? .58 : (glowStyle==2 ? .22 : .42))*spread;
-                vec3 nearLight=samplePolarEdge(theta,arcHalf,.025+.025*spread);
-                vec3 midLight=samplePolarEdge(theta,arcHalf*1.6,.06+.05*spread);
-                vec3 rayLight=mix(nearLight,midLight,.35+.25*spread);
-                float wallDist=max(abs(p.x),abs(p.y));
-                float wallBlend=smoothstep(3.45,3.96,wallDist);
-                vec3 ringLight=samplePerimeterRing();
-                vec3 light=mix(rayLight,ringLight,max(wallBlend,smoothstep(.25,1.45,d)*.22));
+                float r=length(p);
+                float d=max(0.,sd);
+                float spreadRate=glowStyle==1 ? .55 : (glowStyle==2 ? 1.85 : (glowStyle==3 ? .85 : .75));
+                float fallRate=glowStyle==1 ? .28 : (glowStyle==2 ? 1.35 : (glowStyle==3 ? .52 : .42));
+                float sat=glowStyle==1 ? 1.38 : (glowStyle==2 ? 1.12 : (glowStyle==3 ? 1.65 : 1.18));
+                float baseGain=glowStyle==3 ? 1.22 : (glowStyle==1 ? 1.12 : 1.06);
+                vec2 dir=r>1.e-4 ? p/r : vec2(0.);
+                float bias=mix(.38,.24,1.-exp(-spreadRate*r));
+                vec3 wash=sampleAmbientWash(dir,bias);
+                // Gentle per-quadrant edge tint near the screen so top/left/right/bottom stay
+                // faithful to the video's mood without creating any sharp streaks.
+                vec2 qUv=clamp(dir*.46+.5,vec2(.03),vec2(.97));
+                vec3 edgeHint=texture2D(depthMap,qUv).rgb;
+                float hintWeight=exp(-.65*d)*.52;
+                vec3 light=mix(wash,edgeHint,hintWeight);
                 float luma=dot(light,vec3(.2126,.7152,.0722));
                 light=max(vec3(0.),mix(vec3(luma),light,sat));
                 float coverage=smoothstep(.85,1.45,glow);
-                float edgeGlow=mix(glowStyle==2 ? .03 : .14,baseGain,falloff);
-                float farGain=mix(.08,.22,coverage);
+                float falloff=exp(-fallRate*d);
+                float edgeGlow=mix(glowStyle==2 ? .03 : .16,baseGain,falloff);
+                float farGain=mix(.10,.26,coverage);
+                float wallDist=max(abs(p.x),abs(p.y));
+                float wallBlend=smoothstep(3.45,3.96,wallDist);
                 light*=min(glow,1.15)*mix(edgeGlow,farGain,wallBlend);
                 float lumaPeak=max(light.r,max(light.g,light.b));
                 float lightAlpha=smoothstep(.01,.18,lumaPeak);
-                float alphaRate=glowStyle==1 ? .75 : (glowStyle==2 ? 1.95 : (glowStyle==3 ? .95 : 1.10));
-                float distAlpha=exp(-alphaRate*d)*(1.-smoothstep(1.35,3.15,d));
-                // Modulate opacity by actual light brightness so dark/letterboxed video edges
-                // stay transparent over the real room instead of casting a black shadow square.
+                float alphaRate=glowStyle==1 ? .62 : (glowStyle==2 ? 1.75 : (glowStyle==3 ? .82 : .92));
+                float distAlpha=exp(-alphaRate*d)*(1.-smoothstep(1.45,3.35,d));
                 float alpha=distAlpha*min(glow/.85,1.)*lightAlpha;
                 alpha=mix(alpha,max(alpha,.975)*lightAlpha,coverage);
                 return vec4(clamp(light,0.,1.)*alpha,alpha);
             }
             vec4 cinemaEdge(vec2 q,vec3 rgb,bool guardRow){
-                // Noticeable yet balanced soft feather (sweet spot between .062 and .165),
-                // kept tighter along the bottom edge so burned-in subtitles stay crisp and complete.
+                // Crisp modern rounded corners with a subtle, silky edge feather so subtitles
+                // stay 100% readable while the frame floats organically in the ambient glow fog.
                 vec2 corner;
                 float sd=cinemaSd(q,corner);
                 float shortSide=min(screenHalf.x,screenHalf.y);
-                float bottomKeep=mix(.36,1.,smoothstep(-1.,-.50,q.y));
-                float feather=max(.105*shortSide*bottomKeep,2.*max(pixel.x*screenHalf.x,pixel.y*screenHalf.y));
+                float bottomKeep=mix(.55,1.,smoothstep(-1.,-.55,q.y));
+                float feather=max(.042*shortSide*bottomKeep,2.*max(pixel.x*screenHalf.x,pixel.y*screenHalf.y));
                 if(sd<=-feather) return vec4(rgb,1.);
                 float t=smoothstep(-feather,0.,sd);
                 float edgeMix=t*t*(3.-2.*t);
