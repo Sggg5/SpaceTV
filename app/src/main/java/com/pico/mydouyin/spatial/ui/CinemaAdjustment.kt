@@ -62,7 +62,7 @@ internal fun CinemaAdjustment(p:CinemaPlacement,place:(CinemaPlacement)->Unit,ce
             held=sample.recenter
         }
     }
-    Text("按住扳机，摇杆左右移动、上下缩放。松开后左杆调方向，右杆调远近和大小。",color=GlassInk)
+    Text("按住扳机时：右摇杆上下缩放、左右转视角；左摇杆前后移距离、左右晃动平移。按下摇杆回正。",color=GlassInk)
     Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
         SourceChoice("拉近") { place(p.copy(decimeters=p.decimeters-5)) }
         Text("${p.distance} 米",color=GlassInk)
@@ -82,30 +82,143 @@ internal fun CinemaAdjustment(p:CinemaPlacement,place:(CinemaPlacement)->Unit,ce
     }
 }
 
+private data class TriggerStick(
+    val time:Long,
+    val lx:Float,
+    val ly:Float,
+    val rx:Float,
+    val ry:Float,
+    val bothTriggers:Boolean,
+    val recenter:Boolean
+)
+
+private fun deadzone(v:Float):Float=if(abs(v)<.22f || !v.isFinite()) 0f else v
+
 @Composable
-internal fun CinemaShortcut(p:CinemaPlacement,place:(CinemaPlacement)->Unit) {
+internal fun CinemaShortcut(p:CinemaPlacement,place:(CinemaPlacement)->Unit,center:()->Unit) {
     val latest by rememberUpdatedState(p)
     val update by rememberUpdatedState(place)
-    val input=remember { AtomicReference<Input?>() }
+    val recenter by rememberUpdatedState(center)
+    val input=remember { AtomicReference<TriggerStick?>() }
     DisposableEffect(Unit) {
         val provider=runCatching { ControllerTrackingProvider() }.getOrNull()
         val listener=ControllerTrackingProvider.ControllerActionListener { a ->
-            val stick=when {
-                a.right.triggerPressed -> a.right.thumbstickValue
-                a.left.triggerPressed -> a.left.thumbstickValue
-                else -> null
+            val lTrig=a.left.triggerPressed
+            val rTrig=a.right.triggerPressed
+            if(!lTrig && !rTrig) {
+                input.set(null)
+            } else {
+                val l=a.left.thumbstickValue
+                val r=a.right.thumbstickValue
+                input.set(TriggerStick(
+                    SystemClock.elapsedRealtime(),
+                    l.x,l.y,r.x,r.y,
+                    lTrig && rTrig,
+                    a.left.thumbstickPressed || a.right.thumbstickPressed
+                ))
             }
-            input.set(stick?.let { Input(SystemClock.elapsedRealtime(),it.x,0f,it.y,0f,false) })
         }
         runCatching { provider?.addControllerActionListener(listener);provider?.start() }
         onDispose { runCatching { provider?.removeControllerActionListener(listener);provider?.stop() } }
     }
     LaunchedEffect(Unit) {
+        var held=false
         while(true) {
             delay(55)
-            val sample=input.get() ?: continue
-            if(SystemClock.elapsedRealtime()-sample.time>160) continue
-            val next=latest.stick(sample.lx,0f,sample.rx,0f)
+            val sample=input.get()
+            if(sample==null) { held=false; continue }
+            if(SystemClock.elapsedRealtime()-sample.time>180) continue
+            if(sample.recenter) {
+                if(!held) {
+                    update(latest.copy(yaw=0,pitch=0,swayCm=0))
+                    recenter()
+                }
+                held=true
+                continue
+            }
+            held=false
+            val lx=deadzone(sample.lx)
+            val ly=deadzone(sample.ly)
+            val rx=deadzone(sample.rx)
+            val ry=deadzone(sample.ry)
+            if(lx==0f && ly==0f && rx==0f && ry==0f) continue
+            val yawDelta=(rx*2.5f).toInt()
+            val zoomDelta=(ry*3f).toInt()
+            val distDelta=(-ly*2.2f).toInt()
+            val swayDelta=(lx*4f).toInt()
+            val next=latest.copy(
+                yaw=latest.yaw+yawDelta,
+                zoom=latest.zoom+zoomDelta,
+                decimeters=latest.decimeters+distDelta,
+                swayCm=latest.swayCm+swayDelta
+            ).bounded()
+            if(next!=latest) update(next)
+        }
+    }
+}
+
+@Composable
+internal fun ImmersiveShortcut(
+    pose:ImmersivePose,
+    full360:Boolean,
+    onPose:(ImmersivePose)->Unit,
+    center:()->Unit
+) {
+    val latest by rememberUpdatedState(pose)
+    val update by rememberUpdatedState(onPose)
+    val recenter by rememberUpdatedState(center)
+    val is360 by rememberUpdatedState(full360)
+    val input=remember { AtomicReference<TriggerStick?>() }
+    DisposableEffect(Unit) {
+        val provider=runCatching { ControllerTrackingProvider() }.getOrNull()
+        val listener=ControllerTrackingProvider.ControllerActionListener { a ->
+            val lTrig=a.left.triggerPressed
+            val rTrig=a.right.triggerPressed
+            if(!lTrig && !rTrig) {
+                input.set(null)
+            } else {
+                val l=a.left.thumbstickValue
+                val r=a.right.thumbstickValue
+                input.set(TriggerStick(
+                    SystemClock.elapsedRealtime(),
+                    l.x,l.y,r.x,r.y,
+                    lTrig && rTrig,
+                    a.left.thumbstickPressed || a.right.thumbstickPressed
+                ))
+            }
+        }
+        runCatching { provider?.addControllerActionListener(listener);provider?.start() }
+        onDispose { runCatching { provider?.removeControllerActionListener(listener);provider?.stop() } }
+    }
+    LaunchedEffect(Unit) {
+        var held=false
+        while(true) {
+            delay(40)
+            val sample=input.get()
+            if(sample==null) { held=false; continue }
+            if(SystemClock.elapsedRealtime()-sample.time>180) continue
+            if(sample.recenter) {
+                if(!held) {
+                    update(ImmersivePose())
+                    recenter()
+                }
+                held=true
+                continue
+            }
+            held=false
+            val lx=deadzone(sample.lx)
+            val ly=deadzone(sample.ly)
+            val rx=deadzone(sample.rx)
+            val ry=deadzone(sample.ry)
+            if(lx==0f && ly==0f && rx==0f && ry==0f) continue
+            // Hold both triggers + right stick up/down tilts pitch; otherwise zooms in/out.
+            val next=latest.copy(
+                yaw=latest.yaw+rx*2.2f,
+                pitch=if(sample.bothTriggers) latest.pitch+ry*1.8f else latest.pitch,
+                zoom=if(sample.bothTriggers) latest.zoom else latest.zoom+ry*.035f,
+                swayX=latest.swayX+lx*.14f,
+                moveZ=latest.moveZ+ly*.20f
+            ).bounded(is360)
             if(next!=latest) update(next)
         }
     }

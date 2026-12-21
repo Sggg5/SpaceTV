@@ -195,8 +195,10 @@ internal fun ProjectionScreen() {
     var controlPose by remember { mutableStateOf<TransformComponent?>(null) }
     var captionPose by remember { mutableStateOf<TransformComponent?>(null) }
     var hudVisible by remember { mutableStateOf(true) }
+    var immersivePose by remember(view.projection) { mutableStateOf(ImmersivePose()) }
     LaunchedEffect(controlPanel,hudVisible) { controlPanel?.enabled=hudVisible }
-    if(frame!=null) CinemaShortcut(placement,::place)
+    if(frame!=null) CinemaShortcut(placement,::place,{ centered++ })
+    else ImmersiveShortcut(immersivePose,view.projection==Projection.FULL,{ immersivePose=it },{ centered++ })
     if(!hudVisible) DisposableEffect(Unit) {
         val provider=runCatching { ControllerTrackingProvider() }.getOrNull()
         val armed=java.util.concurrent.atomic.AtomicBoolean(false)
@@ -208,18 +210,28 @@ internal fun ProjectionScreen() {
         runCatching { provider?.addControllerActionListener(listener);provider?.start() }
         onDispose { runCatching { provider?.removeControllerActionListener(listener);provider?.stop() } }
     }
-    LaunchedEffect(initialized,frame,placement,engine.captions.positionIndex,hudVisible) {
+    LaunchedEffect(initialized,frame,placement,immersivePose,engine.captions.positionIndex,hudVisible) {
         if(!initialized) return@LaunchedEffect
         fun pose(entity:Entity)=entity.components[TransformComponent::class.java]
             ?: TransformComponent().also { entity.components.set(it) }
         val cinema=frame!=null
-        val q=if(cinema) placement.rotation() else floatArrayOf(0f,0f,0f,1f)
-        pose(rig).quaternion=Quat(q[0],q[1],q[2],q[3])
-        val size=if(cinema) placement.zoom/100f else 1f
         val distance=if(cinema) placement.distance else cinemaDistance
-        pose(video).apply {
-            scaleVector=Vector3(size,size,1f)
-            position=Vector3(0f,0f,cinemaDistance-distance)
+        val q=if(cinema) placement.rotation() else immersivePose.rotation()
+        pose(rig).quaternion=Quat(q[0],q[1],q[2],q[3])
+        if(cinema) {
+            val size=placement.zoom/100f
+            pose(video).apply {
+                scaleVector=Vector3(size,size,1f)
+                position=Vector3(placement.sway,0f,cinemaDistance-distance)
+            }
+        } else {
+            val flatLike=view.projection==Projection.FLAT || view.projection==Projection.CURVED
+            val scale=if(flatLike) immersivePose.zoom else 1f
+            val zoomPush=if(flatLike) 0f else (immersivePose.zoom-1f)*8f
+            pose(video).apply {
+                scaleVector=Vector3(scale,scale,scale)
+                position=Vector3(-immersivePose.swayX,0f,immersivePose.moveZ+zoomPush)
+            }
         }
         val halfHeight=if(frame!=null) placement.halfAngleTangent*frame.y else .33f
         val depth=if(cinema) distance*.75f else 1.6f
@@ -320,7 +332,11 @@ internal fun ProjectionScreen() {
                         if(it.projection==view.projection && it.packing!=view.packing) manualPacking=true
                         view=if(!manualPacking && detected!=null) it.copy(packing=detected) else it
                         cinemaEntry=it.projection==Projection.CINEMA
-                    },{if(frame!=null) place(placement.copy(yaw=0,pitch=0)); centered++},exit,hudVisible,{hudVisible=it})
+                    },{
+                        if(frame!=null) place(placement.copy(yaw=0,pitch=0,swayCm=0))
+                        else immersivePose=ImmersivePose()
+                        centered++
+                    },exit,hudVisible,{hudVisible=it})
                 }
             }
         })
@@ -493,6 +509,7 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                 } else if(route==StereoRoute.AI) Text("AI 立体转换",color=GlassSecondary)
             } else if(menu=="captions") CaptionOptions() else if(menu=="format") {
                 Text("解码分辨率  ${engine.videoWidth} × ${engine.videoHeight} · ${engine.videoColor.label}",color=GlassSecondary)
+                Text("按住扳机：右摇杆上下缩放/左右转视角，左摇杆前后移动/左右晃动；双扳机+右摇杆上下俯仰，按摇杆回正。",color=GlassSecondary)
                 Row(horizontalArrangement=Arrangement.spacedBy(7.dp)) {
                     Projection.entries.forEach { mode ->
                         SourceChoice(mode.label,v.projection==mode) {

@@ -50,5 +50,17 @@ class CinemaLayoutTest {
         assertEquals(sin(Math.toRadians(40.0)).toFloat(),2*(x*w-y*z),.0001f)
         assertEquals(.5f*cos(Math.toRadians(40.0)).toFloat(),-2*(x*z+y*w),.0001f)
     }
+    @Test fun immersivePoseBoundsAndRotation() {
+        val clamped=ImmersivePose(yaw=200f,pitch=90f,swayX=10f,moveZ=-10f,zoom=3f).bounded(full360=false)
+        assertEquals(120f,clamped.yaw,.001f)
+        assertEquals(60f,clamped.pitch,.001f)
+        assertEquals(4f,clamped.swayX,.001f)
+        assertEquals(-6f,clamped.moveZ,.001f)
+        assertEquals(2f,clamped.zoom,.001f)
+        val wrapped=ImmersivePose(yaw=200f).bounded(full360=true)
+        assertEquals(-160f,wrapped.yaw,.001f)
+        val (x,y,z,w)=ImmersivePose(yaw=30f,pitch=20f).rotation()
+        assertEquals(1f,x*x+y*y+z*z+w*w,.0001f)
+    }
 }
 
