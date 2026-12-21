@@ -501,7 +501,7 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
             show(false)
         }
     }
-    val panelWidth=with(LocalDensity.current) { 1500.toDp() }
+    val panelWidth=with(LocalDensity.current) { 1660.toDp() }
     Column(Modifier.width(panelWidth).wrapContentHeight().pointerInput(Unit) {
         try {
             awaitPointerEventScope {
@@ -593,21 +593,24 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                 if(engine.durationMs>0) SourceChoice("−10秒") { engine.seekTo((engine.positionMs-10000).coerceAtLeast(0)) }
                 SourceChoice(if(engine.isPlaying) "暂停" else "播放",true) { engine.togglePlayPause() }
                 if(engine.durationMs>0) SourceChoice("+10秒") { engine.seekTo((engine.positionMs+10000).coerceAtMost(engine.durationMs)) }
+                Spacer(Modifier.width(1.dp).height(24.dp).background(GlassInk.copy(alpha=.18f)))
                 SourceChoice("字幕",menu=="captions") { menu=if(menu=="captions") "" else "captions" }
                 SourceChoice("画质",menu=="quality" || v.eyes.enhance!=0 || v.eyes.interpMode!=0) {
                     menu=if(menu=="quality") "" else "quality"
                 }
-                SourceChoice(if(v.projection==Projection.CINEMA) "画面 / 3D" else "画面 · ${v.projection.label}",menu=="format") {
+                SourceChoice(if(v.projection==Projection.CINEMA) "画面/3D" else "画面·${v.projection.label}",menu=="format") {
                     menu=if(menu=="format") "" else "format"
                 }
                 if(v.projection==Projection.CINEMA) {
                     SourceChoice("调屏",menu=="screen") { menu=if(menu=="screen") "" else "screen" }
+                    Spacer(Modifier.width(1.dp).height(24.dp).background(GlassInk.copy(alpha=.18f)))
                     sides.Buttons()
                 } else {
                     SourceChoice("舒适度",menu=="comfort" || menu=="align" || menu=="more") {
                         menu=if(menu=="comfort" || menu=="align" || menu=="more") "" else "comfort"
                     }
                 }
+                Spacer(Modifier.width(1.dp).height(24.dp).background(GlassInk.copy(alpha=.18f)))
                 SourceChoice("退出",false,exit)
             }
         }

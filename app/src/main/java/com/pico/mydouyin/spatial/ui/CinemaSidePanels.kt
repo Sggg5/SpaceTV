@@ -24,14 +24,9 @@ internal class CinemaPanels {
     var page by mutableStateOf<String?>(null)
 
     @Composable fun Buttons() {
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            SourceChoice("聚合主页",home) { home=!home }
-            SourceChoice("评论 / 选集",details) { details=!details }
-            SourceChoice(if(home || details) "隐藏两侧" else "显示两侧") {
-                val show=!home && !details
-                home=show
-                details=show
-            }
+        Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
+            SourceChoice("主页",home) { home=!home }
+            SourceChoice("选集",details) { details=!details }
         }
     }
 

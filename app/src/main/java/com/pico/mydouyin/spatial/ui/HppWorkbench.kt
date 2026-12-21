@@ -18,7 +18,7 @@ import org.json.JSONObject
 internal fun SourceChoice(label:String,active:Boolean=false,click:()->Unit) {
     Button(modifier=Modifier.cinemaKey(active),onClick=click,size=ButtonDefaults.Small,colors=ButtonDefaults.buttonColors(
         containerColor=if(active) GlassActive else GlassButton,contentColor=GlassInk
-    )) { Text(label,color=GlassInk) }
+    )) { Text(label,color=GlassInk,maxLines=1,softWrap=false) }
 }
 
 @Composable
