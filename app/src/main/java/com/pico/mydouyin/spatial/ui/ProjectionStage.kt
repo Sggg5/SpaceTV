@@ -539,7 +539,7 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                         listOf("柔和" to .52f,"标准" to .85f,"浓郁" to 1.15f,"沉浸" to 1.45f).forEach { (label,level) ->
                             SourceChoice(label,v.eyes.glow==level) { set(v.copy(eyes=v.eyes.copy(glow=level))) }
                         }
-                    } else Packing.entries.forEach { p -> SourceChoice(p.label,v.packing==p) { set(v.copy(packing=p,eyes=EyeCorrection(sharp=v.eyes.sharp))) } }
+                    } else Packing.entries.forEach { p -> SourceChoice(p.label,v.packing==p) { set(v.copy(packing=p,eyes=EyeCorrection(glow=v.eyes.glow,sharp=v.eyes.sharp,enhance=v.eyes.enhance,interp=v.eyes.interp))) } }
                     if(v.packing!=Packing.MONO) SourceChoice("交换左右眼",v.eyes.swap) { set(v.copy(eyes=v.eyes.copy(swap=!v.eyes.swap))) }
                     if(v.projection==Projection.FISH) SourceChoice("${v.fov}°") {
                         set(v.copy(fov=when(v.fov){180->190;190->200;200->220;else->180}))

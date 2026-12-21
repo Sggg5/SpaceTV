@@ -118,6 +118,10 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
         }
     }
     var autoImmersive by remember { mutableStateOf(prefs.getBoolean("autoImmersive",true)) }
+    var enhance by remember { mutableStateOf(prefs.getInt("enhance",0).coerceIn(0,3)) }
+    var interp by remember { mutableStateOf(prefs.getBoolean("interp",false)) }
+    var editingQuality by remember { mutableStateOf(false) }
+    val useShader = mapColor || enhance != 0 || interp
     val recognized=probe.projection
     LaunchedEffect(probe,recognized,autoImmersive,engine.isPlaying,editingFormat) {
         if(ProjectionStage.active || probe.entryHandled || recognized==null ||
@@ -208,13 +212,15 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
             maxWidth = w * range.endInclusive, maxHeight = h * range.endInclusive,
         )
         Box(bounds.fillMaxSize()) {
-            androidx.compose.runtime.key(route, nativeSize, windowSize, layout, mapColor, colorSize) {
+            androidx.compose.runtime.key(route, nativeSize, windowSize, layout, useShader, colorSize) {
                 SpatialVideoSurface(
                     modifier = Modifier.fillMaxSize(),
                     route = route,
                     nativeSize = nativeSize,
-                    mapColor = mapColor,
+                    mapColor = useShader,
                     colorSize = colorSize,
+                    enhance = enhance,
+                    interp = interp,
                     strength = strength,
                     sourceLayout = layout,
                     panelSize = windowSize,
@@ -328,11 +334,37 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                     }
                                 } else if (editingDanmaku) {
                                     DanmakuOptions { editingDanmaku = false }
+                                } else if (editingQuality) {
+                                    Column(Modifier.padding(horizontal = 22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text("超分", color = GlassInk)
+                                            listOf("关闭" to 0, "CAS 锐化" to 1, "SGSR 超分" to 2, "Anime4K" to 3).forEach { (label, mode) ->
+                                                SourceChoice(label, enhance == mode) {
+                                                    enhance = mode
+                                                    prefs.edit().putInt("enhance", mode).apply()
+                                                }
+                                            }
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text("补帧", color = GlassInk)
+                                            SourceChoice("关闭", !interp) {
+                                                interp = false
+                                                prefs.edit().putBoolean("interp", false).apply()
+                                            }
+                                            SourceChoice("MEMC 2×", interp) {
+                                                interp = true
+                                                prefs.edit().putBoolean("interp", true).apply()
+                                            }
+                                            SourceChoice("完成", true) { editingQuality = false }
+                                        }
+                                    }
                                 } else PlayerTopBar(onCaptions={options=!options})
-                                if(options && !editingDanmaku) Box(Modifier.padding(horizontal=22.dp)) { CaptionOptions() }
+                                if(options && !editingDanmaku && !editingQuality) Box(Modifier.padding(horizontal=22.dp)) { CaptionOptions() }
 
-                                if (!editingFormat && !editingDanmaku) PlaybackControls(
+                                if (!editingFormat && !editingDanmaku && !editingQuality) PlaybackControls(
                                     onDanmakuOptions = { options = false; editingDanmaku = true },
+                                    qualityActive = enhance != 0 || interp,
+                                    onQualityOptions = { options = false; editingQuality = true },
                                     isDraggingSeek = isDraggingSeek,
                                     dragSeekMs = dragSeekMs,
                                     onSeekDrag = { v ->
@@ -414,6 +446,8 @@ private fun SpatialVideoSurface(
     nativeSize: androidx.compose.ui.unit.IntSize?,
     mapColor: Boolean,
     colorSize: androidx.compose.ui.unit.IntSize?,
+    enhance: Int,
+    interp: Boolean,
     sourceLayout: StereoLayout,
     panelSize: androidx.compose.ui.unit.DpSize,
     onFailure: () -> Unit,
@@ -450,6 +484,10 @@ private fun SpatialVideoSurface(
         }
         var lastW by remember { mutableFloatStateOf(0f) }
         var lastH by remember { mutableFloatStateOf(0f) }
+        var activeRenderer by remember { mutableStateOf<StereoRenderer?>(null) }
+        LaunchedEffect(activeRenderer, enhance, interp) {
+            activeRenderer?.adjust(EyeCorrection(enhance = enhance, interp = interp))
+        }
 
         DisposableEffect(Unit) {
             val mesh = MeshResource.createVideoPanel(
@@ -484,7 +522,11 @@ private fun SpatialVideoSurface(
                     native.start(output,nativeSize.width,nativeSize.height,engine.stereoFrameRate())
                 }
                 stereo || mapColor -> renderer=StereoRenderer(app.assets,output,onSurfaceReady,onFailure,
-                    packedMode=if(stereo) 0 else 11,videoColor={engine.videoColor}).also { it.start() }
+                    packedMode=if(stereo) 0 else 5,videoColor={engine.videoColor}).also {
+                    it.adjust(EyeCorrection(enhance = enhance, interp = interp))
+                    activeRenderer = it
+                    it.start()
+                }
                 else -> onSurfaceReady(output)
             }
 
@@ -492,6 +534,7 @@ private fun SpatialVideoSurface(
             lastH = heightMeter
 
             onDispose {
+                activeRenderer = null
                 onSurfaceReady(null)
                 when {
                     native != null -> native.close { srt.close() }
@@ -693,6 +736,8 @@ private fun PlaybackControls(
     onStereo: () -> Unit,
     onProjection: (Boolean) -> Unit,
     onDanmakuOptions: () -> Unit,
+    qualityActive: Boolean,
+    onQualityOptions: () -> Unit,
     onToggleDrawer: () -> Unit,
     onToggleCinema: () -> Unit,
 ) {
@@ -830,6 +875,15 @@ private fun PlaybackControls(
                         onDanmakuOptions()
                     }
                 }
+
+                Button(
+                    onClick = onQualityOptions,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (qualityActive) GlassActive else GlassButton,
+                        contentColor = GlassInk,
+                    ),
+                    size = ButtonDefaults.Small,
+                ) { Text("画质", color = GlassInk) }
 
                 Button(
                     onClick = { onProjection(true) },
