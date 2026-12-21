@@ -420,19 +420,17 @@ internal class StereoRenderer(
             uniform float videoScale;
             // q is measured in screen half-extents. Sample the actual perimeter
             // pigments at the closest screen edge and radiate them outward.
-            // Ultra-soft 2D Gaussian ambient wash (matches reference Vision/Spatial player look):
-            // samples the entire frame with a wide low-frequency blur biased subtly toward q's
-            // quadrant so the whole room glows in silky pastel fog with ZERO rays, ZERO stripes,
-            // and ZERO rectangular halo outlines.
-            vec3 sampleAmbientWash(vec2 dir, float bias){
-                vec2 center=clamp(vec2(.5)+dir*bias,vec2(.18),vec2(.82));
+            // Smooth C-infinity ambient field inspired by XRDROID/Vision spatial players:
+            // tanh(q) maps screen coordinates smoothly outward with ZERO clamp creases, ZERO
+            // 45° corners, ZERO radial stripes, and ZERO rectangular outline around the movie.
+            vec3 sampleBlur2D(vec2 center, float radius){
                 vec3 sum=vec3(0.);
                 float total=0.;
                 for(int ix=-2;ix<=2;ix++){
                     for(int iy=-2;iy<=2;iy++){
-                        vec2 off=vec2(float(ix),float(iy))*.19;
-                        float w=exp(-2.1*dot(off,off)/(.19*.19*4.));
-                        vec2 uvTap=clamp(center+off,vec2(.02),vec2(.98));
+                        vec2 g=vec2(float(ix),float(iy))*.5;
+                        float w=exp(-1.75*dot(g,g));
+                        vec2 uvTap=clamp(center+g*radius,vec2(.02),vec2(.98));
                         sum+=texture2D(depthMap,uvTap).rgb*w;
                         total+=w;
                     }
@@ -448,23 +446,22 @@ internal class StereoRenderer(
             vec4 surround(vec2 q){
                 vec2 corner;
                 float sd=cinemaSd(q,corner);
-                // Smooth elliptical radial distance (NO rectangular box shape on the glow dome!).
                 vec2 p=q*screenHalf;
-                float r=length(p);
                 float d=max(0.,sd);
-                float spreadRate=glowStyle==1 ? .55 : (glowStyle==2 ? 1.85 : (glowStyle==3 ? .85 : .75));
-                float fallRate=glowStyle==1 ? .28 : (glowStyle==2 ? 1.35 : (glowStyle==3 ? .52 : .42));
-                float sat=glowStyle==1 ? 1.38 : (glowStyle==2 ? 1.12 : (glowStyle==3 ? 1.65 : 1.18));
-                float baseGain=glowStyle==3 ? 1.22 : (glowStyle==1 ? 1.12 : 1.06);
-                vec2 dir=r>1.e-4 ? p/r : vec2(0.);
-                float bias=mix(.38,.24,1.-exp(-spreadRate*r));
-                vec3 wash=sampleAmbientWash(dir,bias);
-                // Gentle per-quadrant edge tint near the screen so top/left/right/bottom stay
-                // faithful to the video's mood without creating any sharp streaks.
-                vec2 qUv=clamp(dir*.46+.5,vec2(.03),vec2(.97));
-                vec3 edgeHint=texture2D(depthMap,qUv).rgb;
-                float hintWeight=exp(-.65*d)*.52;
-                vec3 light=mix(wash,edgeHint,hintWeight);
+                float spreadRate=glowStyle==1 ? .55 : (glowStyle==2 ? 1.85 : (glowStyle==3 ? .85 : .78));
+                float fallRate=glowStyle==1 ? .26 : (glowStyle==2 ? 1.25 : (glowStyle==3 ? .48 : .38));
+                float sat=glowStyle==1 ? 1.45 : (glowStyle==2 ? 1.15 : (glowStyle==3 ? 1.72 : 1.26));
+                float baseGain=glowStyle==3 ? 1.26 : (glowStyle==1 ? 1.16 : 1.10);
+                // Smooth hyperbolic-tangent coordinate expansion: local colors stay vivid right
+                // beside each side (blue left, dark right, rose bottom) and melt into room fog far out.
+                vec2 e=exp(clamp(q*1.55,vec2(-10.),vec2(10.)));
+                vec2 th=(e-1.)/(e+1.);
+                vec2 softUv=.5+.48*th;
+                float blurNear=.11+.08*(1.-exp(-spreadRate*d));
+                float blurFar=.24+.14*(1.-exp(-spreadRate*.6*d));
+                vec3 nearBlur=sampleBlur2D(softUv,blurNear);
+                vec3 farBlur=sampleBlur2D(mix(vec2(.5),softUv,.62),blurFar);
+                vec3 light=mix(nearBlur,farBlur,smoothstep(0.,1.8,d)*.68);
                 float luma=dot(light,vec3(.2126,.7152,.0722));
                 light=max(vec3(0.),mix(vec3(luma),light,sat));
                 float coverage=smoothstep(.85,1.45,glow);
@@ -476,8 +473,8 @@ internal class StereoRenderer(
                 light*=min(glow,1.15)*mix(edgeGlow,farGain,wallBlend);
                 float lumaPeak=max(light.r,max(light.g,light.b));
                 float lightAlpha=smoothstep(.01,.18,lumaPeak);
-                float alphaRate=glowStyle==1 ? .62 : (glowStyle==2 ? 1.75 : (glowStyle==3 ? .82 : .92));
-                float distAlpha=exp(-alphaRate*d)*(1.-smoothstep(1.45,3.35,d));
+                float alphaRate=glowStyle==1 ? .58 : (glowStyle==2 ? 1.65 : (glowStyle==3 ? .78 : .86));
+                float distAlpha=exp(-alphaRate*d)*(1.-smoothstep(1.55,3.45,d));
                 float alpha=distAlpha*min(glow/.85,1.)*lightAlpha;
                 alpha=mix(alpha,max(alpha,.975)*lightAlpha,coverage);
                 return vec4(clamp(light,0.,1.)*alpha,alpha);
