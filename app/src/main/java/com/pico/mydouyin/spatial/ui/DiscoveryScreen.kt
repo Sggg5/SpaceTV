@@ -1,0 +1,962 @@
+package com.pico.mydouyin.spatial.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.pico.mydouyin.spatial.R
+import com.pico.mydouyin.spatial.state.CoreState
+import com.pico.mydouyin.spatial.state.MineSection
+import com.pico.mydouyin.spatial.state.PrimaryTab
+import com.pico.mydouyin.spatial.state.SpatialAppStore
+import com.pico.mydouyin.spatial.util.CoreAsyncImage
+import com.pico.spatial.ui.design.Button
+import com.pico.spatial.ui.design.ButtonDefaults
+import com.pico.spatial.ui.design.CircularProgressIndicator
+import com.pico.spatial.ui.design.HorizontalDivider
+import com.pico.spatial.ui.design.Icon
+import com.pico.spatial.ui.design.IconButton
+import com.pico.spatial.ui.design.IconButtonDefaults
+import com.pico.spatial.ui.design.PicoTheme
+import com.pico.spatial.ui.design.SearchField
+import com.pico.spatial.ui.design.SegmentControl
+import com.pico.spatial.ui.design.SegmentItem
+import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.design.TextField
+import com.pico.spatial.ui.design.windows.TabBar
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
+import com.pico.spatial.ui.platform.ViewPoint
+import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
+import dev.margbug.mydouyin.tv.core.ChannelKind
+import dev.margbug.mydouyin.tv.core.MediaCard
+import dev.margbug.mydouyin.tv.core.Mode
+
+@Composable
+fun DiscoveryScreen(modifier: Modifier = Modifier) {
+    val navigator = LocalSpatialNavigator.current
+    val selectedTab = SpatialAppStore.selectedTab
+    var sourcePage by remember { mutableStateOf("TVBox") }
+    var smbRefresh by remember { mutableStateOf(0) }
+    var hppRefresh by remember { mutableStateOf(0) }
+
+    val openCardInPlayer: (MediaCard, List<MediaCard>) -> Unit = { card, queue ->
+        SpatialAppStore.playCard(card, queue)
+        navigator.openWindowContainer(
+            SpatialAppStore.PLAYER_WINDOW_ID,
+            SpatialAppStore.PLAYER_WINDOW_TAG,
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(GlassTint)
+            .padding(24.dp),
+    ) {
+        // Outer floating Spatial TabBar (7 items max)
+        TabBar(followViewpoints = setOf(ViewPoint.Front, ViewPoint.Left)) {
+            PrimaryTab.entries.filterNot { it == PrimaryTab.SEARCH }.forEach { tab ->
+                item(
+                    selected = selectedTab == tab,
+                    onClick = { SpatialAppStore.selectPrimaryTab(tab) },
+                    mainContent = {
+                        Icon(
+                            painter = painterResource(tabIconRes(tab)),
+                            tint = GlassInk,
+                            contentDescription = tab.title,
+                        )
+                    },
+                    supportContent = { Text(tab.title, color = GlassInk) },
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            DiscoveryHeader(
+                selectedTab = selectedTab,
+                onOpenPlayer = {
+                    navigator.openWindowContainer(
+                        SpatialAppStore.PLAYER_WINDOW_ID,
+                        SpatialAppStore.PLAYER_WINDOW_TAG,
+                    )
+                },
+                onRefresh = {
+                    when {
+                        selectedTab == PrimaryTab.SMB -> smbRefresh++
+                        selectedTab == PrimaryTab.TVBOX && sourcePage == "HGhub" -> hppRefresh++
+                        else -> SpatialAppStore.refreshCurrentTab()
+                    }
+                },
+            )
+
+            // Core status / error banner
+            when (val cs = SpatialAppStore.coreState) {
+                is CoreState.Booting -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0x333B82F6))
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp))
+                        Text(
+                            text = "正在启动 Go 原生核心服务 (libmydouyin_core.so)...",
+                            style = PicoTheme.typography.bodyMedium,
+                            color = GlassInk,
+                        )
+                    }
+                }
+                is CoreState.Error -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0x44EF4444))
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = cs.message,
+                            style = PicoTheme.typography.bodyMedium,
+                            color = Color(0xFF9C1724),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Button(onClick = { SpatialAppStore.bootCore() }, size = ButtonDefaults.Small) {
+                            Text("重试启动", color = GlassInk)
+                        }
+                    }
+                }
+                is CoreState.Ready -> Unit
+            }
+
+            HorizontalDivider()
+
+            // Main Body
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                when (selectedTab) {
+                    PrimaryTab.SMB -> LibraryWorkbench(smbRefresh, openCardInPlayer)
+                    PrimaryTab.TVBOX -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SourceChoice("TVBox", sourcePage == "TVBox") { sourcePage = "TVBox" }
+                            SourceChoice("HGhub", sourcePage == "HGhub") { sourcePage = "HGhub" }
+                        }
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            if (sourcePage == "HGhub") HppWorkbench(hppRefresh, openCardInPlayer)
+                            else ModeFeedWorkbench(onPlay = openCardInPlayer)
+                        }
+                    }
+                    PrimaryTab.SEARCH -> SearchWorkbench(onPlay = openCardInPlayer)
+                    PrimaryTab.MINE -> MineWorkbench(onPlay = openCardInPlayer)
+                    else -> ModeFeedWorkbench(onPlay = openCardInPlayer)
+                }
+            }
+        }
+
+        // Floating toast message
+        val toast = SpatialAppStore.toastMessage
+        if (!toast.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 12.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(GlassButton)
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+            ) {
+                Text(text = toast, style = PicoTheme.typography.bodyMedium, color = GlassInk)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscoveryHeader(
+    selectedTab: PrimaryTab,
+    onOpenPlayer: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row( modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val accent = selectedTab.mode?.fallbackAccent ?: 0xFF3B82F6L
+            Box(
+                modifier = Modifier
+                    .size(12.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(accent)),
+            )
+            Text(
+                text = "空间TV · ${selectedTab.title}",
+                style = PicoTheme.typography.headlineMedium,
+                color = GlassInk,
+            )
+            val currentTitle = SpatialAppStore.currentSession?.title
+            if (!currentTitle.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0x28FFFFFF))
+                        .spatialHoverEffect()
+                        .clickable { onOpenPlayer() }
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        text = "正在播放：$currentTitle",
+                        style = PicoTheme.typography.bodySmall,
+                        color = Color(0xFF00569B),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = { SpatialAppStore.selectPrimaryTab(PrimaryTab.SEARCH) }, size = IconButtonDefaults.Small) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_tab_search),
+                    contentDescription = "搜索",
+                    tint = if (selectedTab == PrimaryTab.SEARCH) Color(0xFF00569B) else GlassInk,
+                )
+            }
+            IconButton(onClick = onRefresh, size = IconButtonDefaults.Small) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_refresh),
+                    contentDescription = "刷新",
+                    tint = GlassInk,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ModeFeedWorkbench(compact:Boolean=false,
+    onPlay: (MediaCard, List<MediaCard>) -> Unit,
+) {
+    val mode = SpatialAppStore.selectedTab.mode ?: return
+    val channels = SpatialAppStore.channels
+    val selectedChannel = SpatialAppStore.selectedChannel
+    val filters = SpatialAppStore.feedFilters
+
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // Channel tabs
+        if (channels.isNotEmpty()) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(end = 12.dp),
+            ) {
+                items(channels, key = { it.id }) { ch ->
+                    val active = selectedChannel?.id == ch.id
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (active) GlassActive else Color(0x24FFFFFF))
+                            .spatialHoverEffect()
+                            .clickable { SpatialAppStore.selectChannel(ch) }
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = ch.title,
+                            style = PicoTheme.typography.labelLarge,
+                            color = GlassInk,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Filter chips (e.g., Hongguo / Bili / TVBox categories)
+        if (filters.isNotEmpty()) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                items(filters, key = { it.key }) { group ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${group.label}:",
+                            style = PicoTheme.typography.bodySmall,
+                            color = GlassSecondary,
+                        )
+                        val selectedVal = SpatialAppStore.activeFilters[group.key].orEmpty()
+                        group.options.take(6).forEach { opt ->
+                            val active = selectedVal == opt.value
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (active) GlassActive else Color(0x1EFFFFFF))
+                                    .spatialHoverEffect()
+                                    .clickable { SpatialAppStore.setFilterOption(group.key, opt.value) }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                            ) {
+                                Text(
+                                    text = opt.label,
+                                    style = PicoTheme.typography.labelSmall,
+                                    color = GlassInk,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (selectedChannel?.kind == ChannelKind.SOURCES) {
+            TvboxSourcesWorkbench()
+            return
+        }
+
+        if (!SpatialAppStore.feedError.isNullOrBlank()) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = SpatialAppStore.feedError.orEmpty(),
+                    style = PicoTheme.typography.bodyLarge,
+                    color = Color(0xFF9C1724),
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(onClick = { SpatialAppStore.refreshCurrentTab() }) {
+                    Text("重新加载", color = GlassInk)
+                }
+            }
+            return
+        }
+
+        if (SpatialAppStore.feedLoading && SpatialAppStore.feedItems.isEmpty() && SpatialAppStore.feedShelves.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            return
+        }
+
+        // Combined Shelves + Main Grid + Live Groups
+        val cols = if(compact) 2 else if (mode.vertical) 5 else 4
+        val allItems = SpatialAppStore.feedItems
+        val shelves = SpatialAppStore.feedShelves
+        val liveGroups = if (mode == Mode.LIVE) SpatialAppStore.liveGroups else emptyList()
+
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(cols),
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
+            if (shelves.isNotEmpty()) {
+                shelves.forEach { shelf ->
+                    item(key = "shelf-${shelf.id}", span = { GridItemSpan(cols) }) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = shelf.title,
+                                style = PicoTheme.typography.titleMedium,
+                                color = GlassInk,
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                items(shelf.items, key = { "${shelf.id}-${it.source.id}-${it.id}" }) { card ->
+                                    MediaCardTile(
+                                        card = card,
+                                        modifier = Modifier.width(if (mode.vertical) 190.dp else 250.dp),
+                                        onClick = { onPlay(card, shelf.items) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (allItems.isNotEmpty()) {
+                items(allItems, key = { "${it.source.id}-${it.id}" }) { card ->
+                    MediaCardTile(
+                        card = card,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { onPlay(card, allItems) },
+                    )
+                }
+            }
+
+            if (liveGroups.isNotEmpty() && allItems.isEmpty() && shelves.isEmpty()) {
+                liveGroups.forEach { group ->
+                    item(key = "live-group-${group.name}", span = { GridItemSpan(cols) }) {
+                        Text(
+                            text = group.name,
+                            style = PicoTheme.typography.titleMedium,
+                            color = GlassInk,
+                        )
+                    }
+                    items(group.channels, key = { "${group.name}-${it.id}" }) { ch ->
+                        val card = MediaCard(
+                            source = Mode.LIVE,
+                            id = ch.id,
+                            title = ch.name,
+                            cover = ch.logo,
+                            isLive = true,
+                        )
+                        MediaCardTile(
+                            card = card,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                val groupCards = group.channels.map {
+                                    MediaCard(source = Mode.LIVE, id = it.id, title = it.name, cover = it.logo, isLive = true)
+                                }
+                                onPlay(card, groupCards)
+                            },
+                        )
+                    }
+                }
+            }
+
+            if (SpatialAppStore.feedHasMore) {
+                item(key = "load-more", span = { GridItemSpan(cols) }) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Button(onClick = { SpatialAppStore.loadMoreFeed() }) {
+                            Text(if (SpatialAppStore.feedLoading) "加载中..." else "加载更多", color = GlassInk)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvboxSourcesWorkbench() {
+    val sources = SpatialAppStore.tvboxSources
+    var subName by remember { mutableStateOf("") }
+    var subUrl by remember { mutableStateOf("") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0x24FFFFFF))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "添加 TVBox 订阅源",
+                style = PicoTheme.typography.titleMedium,
+                color = GlassInk,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(modifier = Modifier.weight(0.8f)) {
+                    TextField(
+                        value = subName,
+                        onValueChange = { subName = it },
+                        placeholder = { Text("名称（可选）", color = GlassInk) },
+                        singleLine = true,
+                    )
+                }
+                Box(modifier = Modifier.weight(1.8f)) {
+                    TextField(
+                        value = subUrl,
+                        onValueChange = { subUrl = it },
+                        placeholder = { Text("输入 TVBox 订阅 JSON 地址", color = GlassInk) },
+                        singleLine = true,
+                    )
+                }
+                Button(
+                    onClick = {
+                        SpatialAppStore.addTvboxSubscription(subName, subUrl)
+                        subName = ""
+                        subUrl = ""
+                    },
+                    size = ButtonDefaults.Small,
+                ) {
+                    Text("添加", color = GlassInk)
+                }
+            }
+        }
+
+        val subs = sources?.subscriptions.orEmpty()
+        Text(
+            text = "已配置订阅源 (${subs.size})",
+            style = PicoTheme.typography.titleMedium,
+            color = GlassInk,
+        )
+        if (subs.isEmpty()) {
+            Text(
+                text = "暂无 TVBox 订阅源，可在此添加或通过「我的 → 扫码与伴侣」同步桌面端订阅。",
+                style = PicoTheme.typography.bodyMedium,
+                color = GlassSecondary,
+            )
+        } else {
+            subs.forEach { entry ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (entry.active) Color(0x337C5CFF) else Color(0x20FFFFFF))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = entry.name.ifBlank { entry.id } + if (entry.active) " (当前启用)" else "",
+                            style = PicoTheme.typography.titleSmall,
+                            color = GlassInk,
+                        )
+                        Text(
+                            text = entry.url,
+                            style = PicoTheme.typography.bodySmall,
+                            color = GlassSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!entry.active) {
+                            Button(
+                                onClick = { SpatialAppStore.activateTvboxSubscription(entry.id) },
+                                size = ButtonDefaults.Small,
+                            ) {
+                                Text("启用", color = GlassInk)
+                            }
+                        }
+                        Button(
+                            onClick = { SpatialAppStore.deleteTvboxSource(entry.id, entry.kind.ifBlank { "sub" }) },
+                            size = ButtonDefaults.Small,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0x44FF4D4D),
+                                contentColor = GlassInk,
+                            ),
+                        ) {
+                            Text("删除", color = GlassInk)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SearchWorkbench(
+    onPlay: (MediaCard, List<MediaCard>) -> Unit,
+) {
+    val modeOptions = remember { listOf<Mode?>(null) + Mode.spatialCoreModes }
+
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(modifier = Modifier.weight(1f)) {
+                SearchField(
+                    value = SpatialAppStore.searchQuery,
+                    onValueChange = {
+                        SpatialAppStore.searchQuery = it
+                        SpatialAppStore.loadSearchSuggestions()
+                    },
+                    placeholder = { Text("输入关键词搜索抖音 / 红果短剧 / B站 / 直播 / TVBox", color = GlassInk) },
+                    onSearch = { SpatialAppStore.performSearch(SpatialAppStore.searchQuery) },
+                )
+            }
+            Button(
+                onClick = { SpatialAppStore.performSearch(SpatialAppStore.searchQuery) },
+                size = ButtonDefaults.Regular,
+            ) {
+                Text("搜索", color = GlassInk)
+            }
+        }
+
+        // Mode filter pills
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            modeOptions.forEach { m ->
+                val active = SpatialAppStore.searchModeFilter == m
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) GlassActive else Color(0x22FFFFFF))
+                        .spatialHoverEffect()
+                        .clickable {
+                            SpatialAppStore.searchModeFilter = m
+                            if (SpatialAppStore.searchQuery.isNotBlank()) {
+                                SpatialAppStore.performSearch(SpatialAppStore.searchQuery)
+                            }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        text = m?.fallbackLabel ?: "全部平台",
+                        style = PicoTheme.typography.labelMedium,
+                        color = GlassInk,
+                    )
+                }
+            }
+        }
+
+        // Hot / Recent chips
+        val chips = (SpatialAppStore.searchRecent + SpatialAppStore.searchHot + SpatialAppStore.searchSuggestions)
+            .distinct()
+            .take(10)
+        if (chips.isNotEmpty() && SpatialAppStore.searchSections.isEmpty()) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(chips) { kw ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0x24FFFFFF))
+                            .spatialHoverEffect()
+                            .clickable { SpatialAppStore.performSearch(kw) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(text = kw, style = PicoTheme.typography.bodySmall, color = GlassSecondary)
+                    }
+                }
+            }
+        }
+
+        if (SpatialAppStore.searchLoading) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        } else if (!SpatialAppStore.searchError.isNullOrBlank()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = SpatialAppStore.searchError.orEmpty(),
+                    style = PicoTheme.typography.bodyMedium,
+                    color = Color(0xFF9C1724),
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+                contentPadding = PaddingValues(bottom = 20.dp),
+            ) {
+                items(SpatialAppStore.searchSections, key = { it.sectionKey }) { section ->
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "${section.label} (${section.items.size})",
+                            style = PicoTheme.typography.titleMedium,
+                            color = GlassInk,
+                        )
+                        if (section.error.isNotBlank()) {
+                            Text(
+                                text = section.error,
+                                style = PicoTheme.typography.bodySmall,
+                                color = Color(0xFF9C1724),
+                            )
+                        } else if (section.items.isNotEmpty()) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                items(section.items, key = { "${section.sectionKey}-${it.id}" }) { card ->
+                                    MediaCardTile(
+                                        card = card,
+                                        modifier = Modifier.width(if (card.isVertical || section.source.vertical) 190.dp else 250.dp),
+                                        onClick = { onPlay(card, section.items) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun MineWorkbench(compact:Boolean=false,
+    onPlay: (MediaCard, List<MediaCard>) -> Unit,
+) {
+    val section = SpatialAppStore.selectedMineSection
+
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SegmentControl {
+                MineSection.entries.forEach { s ->
+                    SegmentItem(
+                        title = { Text(s.title, color = GlassInk) },
+                        selected = section == s,
+                        onClick = {
+                            SpatialAppStore.selectedMineSection = s
+                            if (s == MineSection.HISTORY) SpatialAppStore.refreshHistory()
+                        },
+                    )
+                }
+            }
+            if (section == MineSection.HISTORY) {
+                Button(
+                    onClick = { SpatialAppStore.refreshHistory() },
+                    size = ButtonDefaults.Small,
+                ) {
+                    Text("刷新历史", color = GlassInk)
+                }
+            }
+        }
+
+        when (section) {
+            MineSection.HISTORY -> {
+                val items = SpatialAppStore.historyItems
+                if (SpatialAppStore.historyLoading && items.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                } else if (items.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "暂无观看历史",
+                            style = PicoTheme.typography.bodyLarge,
+                            color = GlassSecondary,
+                        )
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(if(compact) 2 else 4),
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                    ) {
+                        items(items, key = { "${it.source.id}-${it.id}" }) { card ->
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                MediaCardTile(
+                                    card = card,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { onPlay(card, items) },
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = card.source.fallbackLabel,
+                                        style = PicoTheme.typography.bodyTiny,
+                                        color = GlassSecondary,
+                                    )
+                                    Text(
+                                        text = "删除",
+                                        style = PicoTheme.typography.labelSmall,
+                                        color = Color(0xFF9C1724),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { SpatialAppStore.deleteHistoryItem(card) }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            MineSection.AUTH_COMPANION -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    AuthCompanionSection()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MediaCardTile(
+    card: MediaCard,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val ratio = card.aspect.ratio.coerceIn(0.56f, 1.85f)
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0x22FFFFFF))
+            .spatialHoverEffect()
+            .clickable(onClick = onClick)
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(ratio)
+                .clip(RoundedCornerShape(10.dp)),
+        ) {
+            CoreAsyncImage(
+                url = card.cover,
+                source = card.source,
+                contentDescription = card.title,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))),
+                    ),
+            )
+
+            val topBadge = when {
+                card.isLive -> "LIVE"
+                card.badge.isNotBlank() -> card.badge
+                card.totalEpisodes > 0 -> "共${card.totalEpisodes}集"
+                else -> ""
+            }
+            if (topBadge.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (card.isLive) Color(0xFF006646) else Color(0xE60F172A))
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                ) {
+                    Text(text = topBadge, style = PicoTheme.typography.bodyTiny, color = Color.White)
+                }
+            }
+
+            if (card.durationSec > 0 && !card.isLive) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xDD000000))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = formatSeconds(card.durationSec),
+                        style = PicoTheme.typography.bodyTiny,
+                        color = Color.White,
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = card.title.ifBlank { "未命名内容" },
+            style = PicoTheme.typography.bodyMedium,
+            color = GlassInk,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+
+        val meta = buildList {
+            if (card.author.isNotBlank()) add(card.author)
+            if (card.subtitle.isNotBlank()) add(card.subtitle)
+            if (card.score.isNotBlank()) add("★ ${card.score}")
+        }.joinToString(" · ")
+        if (meta.isNotBlank()) {
+            Text(
+                text = meta,
+                style = PicoTheme.typography.bodyTiny,
+                color = GlassSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+private fun tabIconRes(tab: PrimaryTab): Int = when (tab) {
+    PrimaryTab.DOUYIN -> R.drawable.ic_tab_douyin
+    PrimaryTab.HONGGUO -> R.drawable.ic_tab_drama
+    PrimaryTab.BILI -> R.drawable.ic_tab_bili
+    PrimaryTab.LIVE -> R.drawable.ic_tab_live
+    PrimaryTab.SMB -> R.drawable.ic_tab_smb
+    PrimaryTab.TVBOX -> R.drawable.ic_tab_tvbox
+    PrimaryTab.SEARCH -> R.drawable.ic_tab_search
+    PrimaryTab.MINE -> R.drawable.ic_tab_mine
+}
+
+private fun formatSeconds(sec: Int): String {
+    val m = sec / 60
+    val s = sec % 60
+    return String.format("%02d:%02d", m, s)
+}
+
+
+
+

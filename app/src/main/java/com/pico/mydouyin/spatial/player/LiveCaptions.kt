@@ -1,0 +1,269 @@
+package com.pico.mydouyin.spatial.player
+
+import android.content.Context
+import androidx.compose.runtime.*
+import androidx.media3.common.*
+import androidx.media3.exoplayer.*
+import androidx.media3.exoplayer.source.MediaSource
+import com.k2fsa.sherpa.onnx.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import okhttp3.*
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+internal enum class CaptionMode(val label:String) {
+    OFF("关闭"), LOCAL("本地听写"), BOTH("双语"), TRANSLATED("仅译文")
+}
+
+internal class LiveCaptions(private val context:Context,private val scope:CoroutineScope) {
+    var mode by mutableStateOf(CaptionMode.OFF)
+        private set
+    var line by mutableStateOf("")
+        private set
+    var status by mutableStateOf("")
+        private set
+    var japaneseSpeech by mutableStateOf(false)
+        private set
+    var japaneseTarget by mutableStateOf(false)
+        private set
+    private val preferences=context.getSharedPreferences("caption_appearance",Context.MODE_PRIVATE)
+    var sizeIndex by mutableIntStateOf(preferences.getInt("size",1).coerceIn(0,3))
+        private set
+    var backgroundIndex by mutableIntStateOf(preferences.getInt("background",2).coerceIn(0,3))
+        private set
+    var positionIndex by mutableIntStateOf(preferences.getInt("position",2).coerceIn(0,2))
+        private set
+    fun appearance(size:Int=sizeIndex,background:Int=backgroundIndex,position:Int=positionIndex) {
+        sizeIndex=size
+        backgroundIndex=background
+        positionIndex=position
+        preferences.edit().putInt("size",size).putInt("background",background).putInt("position",position).apply()
+    }
+    var aheadMs by mutableLongStateOf(0L)
+        private set
+    private var player:ExoPlayer?=null
+    private var factory:(()->MediaSource)?=null
+    private var reader:ExoPlayer?=null
+    private var batch:Job?=null
+    private var resume=false
+    private var readyUntil=0L
+    private var complete=false
+    private var deadline=0L
+    private val http=OkHttpClient.Builder().callTimeout(6,TimeUnit.SECONDS).build()
+    private val cache=android.util.LruCache<String,String>(200)
+    private val slots=Semaphore(3)
+    private class Cue(val start:Long,val end:Long,val text:String) {
+        var translation=""
+        var pending=false
+        var failed=false
+    }
+    private val cues=mutableListOf<Cue>()
+    private val models=kotlinx.coroutines.sync.Mutex()
+    private var model:OfflineRecognizer?=null
+    private var loadedLanguage=""
+    @Volatile private var cursor=0L
+
+    fun languages(speech:Boolean=japaneseSpeech,target:Boolean=japaneseTarget) {
+        if(speech==japaneseSpeech && target==japaneseTarget) return
+        japaneseSpeech=speech
+        japaneseTarget=target
+        restart(cursor)
+    }
+    fun select(value:CaptionMode) {
+        if(mode==value && reader!=null) return
+        mode=value
+        restart(player?.currentPosition ?: 0)
+    }
+    fun restoreMode(value:CaptionMode) { mode=value }
+    fun refreshAudio() { seek(player?.currentPosition ?: 0L) }
+    fun bind(main:ExoPlayer,live:Boolean,source:()->MediaSource) {
+        player=main
+        factory=if(live) null else source
+        resume=false
+        restart(main.currentPosition)
+    }
+    fun stop() {
+        resume=false
+        player=null
+        factory=null
+        select(CaptionMode.OFF)
+    }
+    fun cancelResume() { resume=false }
+    fun seek(ms:Long) { if(mode!=CaptionMode.OFF) restart(ms) }
+    private fun resumeIfNeeded() {
+        if(resume) { resume=false;player?.play() }
+    }
+    private fun clear() {
+        batch?.cancel()
+        batch=null
+        http.dispatcher.cancelAll()
+        reader?.release()
+        reader=null
+        line=""
+        status=""
+        cues.clear()
+        complete=false
+        aheadMs=0
+    }
+    private fun restart(from:Long) {
+        clear()
+        cursor=from.coerceAtLeast(0)
+        readyUntil=cursor
+        if(mode==CaptionMode.OFF || factory==null) {
+            if(mode!=CaptionMode.OFF && player!=null) status="直播无法提前听译"
+            resumeIfNeeded()
+            scope.launch(Dispatchers.Default) {
+                models.lock()
+                try { model?.release();model=null } finally { models.unlock() }
+            }
+            return
+        }
+        val main=player ?: return
+        resume=resume || main.playWhenReady
+        if(resume) main.pause()
+        status="正在预生成字幕…"
+        deadline=android.os.SystemClock.elapsedRealtime()+16000
+        val audio=Channel<SpeechChunk>(Channel.UNLIMITED)
+        val start=cursor
+        val renderer=CaptionReader(context,start,{cursor+19000}) { audio.trySend(it) }
+        val task=scope.launch(Dispatchers.Main) {
+            try {
+                val language=if(japaneseSpeech) "ja" else "auto"
+                for(chunk in audio) {
+                    if(chunk.last) { complete=true;break }
+                    val samples=chunk.audio
+                    if(samples!=null) {
+                        val (text,lang)=withContext(Dispatchers.Default) { recognize(samples,language) }
+                        if(text.isNotEmpty()) {
+                            val cue=Cue(chunk.start,chunk.end,text)
+                            cues.add(cue)
+                            if(mode!=CaptionMode.LOCAL) translate(cue,lang)
+                        }
+                    }
+                    readyUntil=chunk.end
+                }
+            } catch(e:CancellationException) { throw e }
+            catch(e:Exception) { fail(e) }
+            catch(e:LinkageError) { fail(e) }
+        }
+        batch=task
+        try {
+            val exo=ExoPlayer.Builder(context,renderer)
+                .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(1000,5000,250,500).build()).build()
+            reader=exo
+            exo.trackSelectionParameters=main.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO,true)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build()
+            exo.addListener(object:Player.Listener {
+                override fun onPlayerError(error:PlaybackException) { if(reader===exo) fail(error) }
+                override fun onTracksChanged(tracks:Tracks) {
+                    if(reader===exo && !tracks.isEmpty && !tracks.isTypeSelected(C.TRACK_TYPE_AUDIO))
+                        fail(IllegalStateException("No decodable audio"))
+                }
+            })
+            exo.setMediaSource(checkNotNull(factory).invoke(),start)
+            exo.prepare()
+            exo.play()
+        } catch(e:Exception) { fail(e) }
+    }
+    private fun fail(e:Throwable) {
+        android.util.Log.w("LiveCaptions","Ahead reader failed: "+e.javaClass.simpleName)
+        clear()
+        status="无法预读音轨，请重试或切换片源"
+        resumeIfNeeded()
+    }
+    fun tick(position:Long) {
+        cursor=position
+        if(reader==null) return
+        val limit=cues.firstOrNull { it.pending }?.start ?: readyUntil
+        aheadMs=(limit-position).coerceAtLeast(0)
+        if(resume) {
+            val expired=android.os.SystemClock.elapsedRealtime()>=deadline
+            if(!expired && aheadMs<15000 && !(complete && cues.none { it.pending })) {
+                status="预生成字幕  ${aheadMs/1000} / 15 秒"
+                return
+            }
+            resumeIfNeeded()
+        }
+        cues.removeAll { it.end<position-2000 }
+        val cue=cues.firstOrNull { position>=it.start && position<it.end }
+        status=if(cue?.failed==true) "翻译暂不可用，显示原文" else ""
+        line=when {
+            cue==null -> ""
+            cue.translation.isBlank() -> cue.text
+            mode==CaptionMode.TRANSLATED -> cue.translation
+            else -> cue.text+"\n"+cue.translation
+        }
+    }
+    private suspend fun recognize(samples:FloatArray,source:String):Pair<String,String> {
+        models.lock()
+        try {
+            if(loadedLanguage!=source) { model?.release();model=null }
+            val recognizer=model ?: load(source).also { model=it;loadedLanguage=source }
+            val stream=recognizer.createStream()
+            try {
+                stream.acceptWaveform(samples,16000)
+                recognizer.decode(stream)
+                val result=recognizer.getResult(stream)
+                val raw=result.text.replace(Regex("<\\|[^>]+\\|>"),"").trim()
+                val tag=result.lang.trim('<','>','|').lowercase()
+                val lang=when {
+                    source=="ja" || raw.any { it in 'ぁ'..'ヿ' } || tag=="ja" -> "ja"
+                    raw.any { it in '가'..'힣' } -> "ko"
+                    raw.any { it in '一'..'龥' } -> "zh-CN"
+                    else -> "en"
+                }
+                return (if(lang=="ja") raw.replace(Regex("(?<=[ぁ-ヿ一-龥]) +(?=[ぁ-ヿ一-龥])"),"") else raw) to lang
+            } finally { stream.release() }
+        } finally { models.unlock() }
+    }
+    private fun load(source:String):OfflineRecognizer {
+        val cfg=OfflineRecognizerConfig()
+        cfg.modelConfig.apply {
+            numThreads=2
+            tokens="sensevoice/tokens.txt"
+            senseVoice=OfflineSenseVoiceModelConfig().apply {
+                model="sensevoice/model.int8.onnx"
+                language=source
+                useInverseTextNormalization=true
+            }
+        }
+        return OfflineRecognizer(context.assets,cfg)
+    }
+    private fun CoroutineScope.translate(cue:Cue,lang:String) {
+        val target=if(japaneseTarget) "ja" else "zh-CN"
+        if(lang==target) return
+        val key="$lang/$target/"+cue.text
+        cache.get(key)?.let { cue.translation=it;return }
+        cue.pending=true
+        launch {
+            try {
+                slots.withPermit {
+                    val url="https://api.mymemory.translated.net/get".toHttpUrl().newBuilder()
+                        .addQueryParameter("langpair","$lang|$target").addQueryParameter("q",cue.text).build()
+                    val call=http.newCall(Request.Builder().url(url).build())
+                    val translated=withContext(Dispatchers.IO) {
+                        call.execute().use { response ->
+                            check(response.isSuccessful)
+                            val json=JSONObject(response.body!!.string())
+                            check(json.optInt("responseStatus")==200 && !json.optBoolean("quotaFinished"))
+                            val value=json.getJSONObject("responseData").getString("translatedText")
+                            android.text.Html.fromHtml(value,0).toString().trim().also { check(it.isNotEmpty()) }
+                        }
+                    }
+                    cache.put(key,translated)
+                    if(translated!=cue.text) cue.translation=translated
+                }
+            } catch(e:CancellationException) { throw e }
+            catch(_:Exception) { cue.failed=true }
+            finally { cue.pending=false }
+        }
+    }
+}
+
+
+

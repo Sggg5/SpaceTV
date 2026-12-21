@@ -1,0 +1,115 @@
+package com.pico.mydouyin.spatial.ui
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.unit.dp
+import com.pico.mydouyin.spatial.util.QrCodeGenerator
+import com.pico.spatial.ui.design.Text
+import dev.margbug.mydouyin.tv.core.MediaCard
+import kotlinx.coroutines.*
+
+@Composable
+internal fun QuarkBrowser(refresh:Int,play:(MediaCard,List<MediaCard>)->Unit) {
+    val drive=QuarkDrive.current
+    if(drive==null) {
+        var attempt by remember { mutableIntStateOf(0) }
+        var qr by remember(attempt) { mutableStateOf<ImageBitmap?>(null) }
+        var status by remember(attempt) { mutableStateOf("正在获取夸克二维码…") }
+        LaunchedEffect(attempt) {
+            val pending=QuarkDrive()
+            try {
+                pending.login { url ->
+                    qr=QrCodeGenerator.generate(url,600) ?: error("二维码生成失败")
+                    status="请用手机夸克扫码并确认登录"
+                }
+            } catch(e:CancellationException) { throw e }
+            catch(e:Exception) { qr=null; status=e.message ?: "请刷新二维码" }
+            finally { if(QuarkDrive.current!==pending) pending.close() }
+        }
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            Text(status,color=GlassInk)
+            qr?.let { Image(it,"夸克登录二维码",Modifier.size(304.dp).background(Color.White).padding(12.dp)) }
+            SourceChoice("刷新二维码",true) { attempt++ }
+            Text("登录后点视频即可在播放器中观看。退出账号或应用进程结束后需重新扫码。",color=GlassSecondary)
+        }
+        return
+    }
+    val context=androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val places=rememberPlaces("quark_"+drive.placeId)
+    fun folders(place:FilePlace?)=place?.path?.chunked(2)?.mapNotNull { pair ->
+        if(pair.size==2) QuarkEntry(pair[0],pair[1],true) else null
+    }.orEmpty().ifEmpty { listOf(QuarkEntry("0","夸克网盘",true)) }
+    var stack by remember(drive) { mutableStateOf(folders(places.last())) }
+    fun mark(f:QuarkEntry):FilePlace {
+        val path=if(f.folder) stack+f else stack
+        return FilePlace("quark",path.flatMap { listOf(it.id,it.name) },f.name,if(f.folder) "" else f.id)
+    }
+    val folder=stack.last()
+    var reload by remember { mutableIntStateOf(0) }
+    var page by remember(folder,refresh,reload) { mutableIntStateOf(1) }
+    var entries by remember(folder,refresh,reload) { mutableStateOf(emptyList<QuarkEntry>()) }
+    var more by remember(folder,refresh,reload) { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(drive,folder,page,refresh,reload) {
+        busy=true
+        status="正在读取…"
+        try {
+            val result=drive.list(folder.id,page)
+            entries=(entries+result.entries).distinctBy { it.id }
+            places.save(FilePlace("quark",stack.flatMap { listOf(it.id,it.name) },folder.name))
+            more=result.more
+            status=if(entries.isEmpty()) "本页没有可播放视频或文件夹" else ""
+        } catch(e:CancellationException) { throw e }
+        catch(e:Exception) { status=e.message ?: "读取失败，请刷新"; more=false }
+        finally { busy=false }
+    }
+    Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            if(stack.size>1) SourceChoice("上一级") { stack=stack.dropLast(1) }
+            SourceChoice("刷新") { reload++ }
+            SourceChoice("退出账号") { drive.close() }
+        }
+        FavoriteBar(places) { place ->
+            stack=folders(place)
+            if(place.file.isNotEmpty()) {
+                val card=drive.card(QuarkEntry(place.file,place.name,false),QuarkFolder(stack.last().id,1))
+                play(card,listOf(card))
+            }
+        }
+        Text(stack.joinToString("  /  ") { it.name },color=GlassInk,maxLines=2)
+        if(status.isNotBlank()) Text(status,color=GlassSecondary)
+        LazyVerticalGrid(GridCells.Adaptive(205.dp),Modifier.weight(1f),state=savedGrid(places.prefs,folder.id),
+            horizontalArrangement=Arrangement.spacedBy(10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            items(entries,key={it.id}) { file ->
+                Column(Modifier.fillMaxWidth().background(GlassButton,RoundedCornerShape(18.dp))
+                    .clickable {
+                        if(file.folder) stack=stack+file
+                        else {
+                            val videos=entries.filterNot { it.folder }
+                            val dir=QuarkFolder(folder.id,if(busy) page else if(more) page+1 else null)
+                            val queue=videos.map { drive.card(it,dir) }
+                            play(queue[videos.indexOf(file)],queue)
+                        }
+                    }.padding(16.dp)) {
+                    val resume=if(file.folder) null else com.pico.mydouyin.spatial.player.SmbProgress.label(context,quarkVideo(drive.placeId,file.id,folder.id,file.name).key)
+                    Text(if(file.folder) "文件夹" else resume ?: "▶  原画播放",color=GlassSecondary)
+                    Text(file.name,color=GlassInk,maxLines=3)
+                    val place=mark(file)
+                    SourceChoice(if(place in places.favorites) "★ 已收藏" else "☆ 收藏") { places.toggle(place) }
+                }
+            }
+            if(more && !busy) item { SourceChoice("加载更多") { page++ } }
+        }
+    }
+}
+
+

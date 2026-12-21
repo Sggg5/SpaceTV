@@ -1,0 +1,24 @@
+package com.pico.mydouyin.spatial.ui
+
+internal enum class StereoRoute { FLAT, PICO, AI }
+
+internal fun stereoRoute(enabled:Boolean, nativeFailed:Boolean, width:Int, height:Int):StereoRoute = when {
+    !enabled -> StereoRoute.FLAT
+    nativeFailed -> StereoRoute.AI
+    // Keep a decoder surface while waiting for the format of a new clip.
+    width<=0 || height<=0 -> StereoRoute.FLAT
+    width>4096 || height>4096 || width.toLong()*height>4096L*2160L -> StereoRoute.AI
+    else -> StereoRoute.PICO
+}
+
+internal class PairWatchdog {
+    private var lastId = -1
+    private var since:Long? = null
+    fun stalled(now:Long, playing:Boolean, completed:Int):Boolean {
+        if (!playing || completed!=lastId) since=null
+        lastId=completed
+        if (!playing) return false
+        val start=since ?: now.also { since=it }
+        return now-start>=5000L
+    }
+}

@@ -1,0 +1,64 @@
+package com.pico.mydouyin.spatial.ui
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.runtime.*
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.encodeToString
+import java.util.UUID
+
+@kotlinx.serialization.Serializable
+internal data class FilePlace(val server:String,val path:List<String>,val name:String,val file:String="") {
+    fun encode()=Json.encodeToString(this)
+    companion object {
+        fun decode(raw:String?):FilePlace?=raw?.let { runCatching { Json.decodeFromString<FilePlace>(it) }.getOrNull() }
+    }
+}
+
+internal class FilePlaces(context:Context,type:String) {
+    val prefs=context.getSharedPreferences("places_"+type,Context.MODE_PRIVATE)
+    var favorites by mutableStateOf(prefs.getStringSet("favorites",emptySet()).orEmpty().mapNotNull { FilePlace.decode(it) }.toSet())
+    fun toggle(place:FilePlace) {
+        favorites=if(place in favorites) favorites-place else favorites+place
+        prefs.edit().putStringSet("favorites",favorites.map { it.encode() }.toSet()).apply()
+    }
+    fun last()=FilePlace.decode(prefs.getString("last",null))
+    fun save(place:FilePlace?) { prefs.edit().putString("last",place?.encode()).apply() }
+}
+
+@Composable
+internal fun rememberPlaces(type:String):FilePlaces {
+    val context=LocalContext.current.applicationContext
+    return remember(type) { FilePlaces(context,type) }
+}
+
+@Composable
+internal fun savedGrid(prefs:SharedPreferences,folder:String):LazyGridState {
+    val key=remember(folder) { UUID.nameUUIDFromBytes(folder.toByteArray()).toString() }
+    val grid=remember(key) { LazyGridState(prefs.getInt(key,0),prefs.getInt(key+"y",0)) }
+    LaunchedEffect(grid) {
+        snapshotFlow { if(grid.isScrollInProgress || grid.layoutInfo.totalItemsCount==0) null
+            else grid.firstVisibleItemIndex to grid.firstVisibleItemScrollOffset }.collect { pos ->
+            if(pos!=null) prefs.edit().putInt(key,pos.first).putInt(key+"y",pos.second).apply()
+        }
+    }
+    return grid
+}
+
+@Composable
+internal fun FavoriteBar(places:FilePlaces,open:(FilePlace)->Unit) {
+    if(places.favorites.isEmpty()) return
+    LazyRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        items(places.favorites.toList()) { place ->
+            SourceChoice("★ "+place.name.take(30)) { open(place) }
+            SourceChoice("移除") { places.toggle(place) }
+        }
+    }
+}
+

@@ -1,0 +1,74 @@
+package com.pico.mydouyin.spatial.ui
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import android.view.Surface
+import java.util.concurrent.Executors
+
+// The player exposes a process-wide singleton. Serialize stop/start across window resizes.
+internal class NativeStereoOutput(
+    private val context:Context,
+    private val strength:PicoStrengthControl,
+    private val videoColor:()->com.pico.mydouyin.spatial.player.VideoColor,
+    private val playing:()->Boolean,
+    private val ready:(Surface)->Unit,
+    private val fallback:()->Unit,
+) {
+    private companion object {
+        val lifecycle=Executors.newSingleThreadExecutor { Thread(it,"Pico3D-lifecycle") }
+    }
+    private val main=Handler(Looper.getMainLooper())
+    private val watch=PairWatchdog()
+    @Volatile private var disposed=false
+    private var failed=false
+    private var converter:PicoConverter?=null
+    private val timeout=Runnable { fail("initialization timed out") }
+    private val check=object:Runnable {
+        override fun run() {
+            if(disposed || failed) return
+            val id=converter?.completedFrame ?: return
+            if(watch.stalled(SystemClock.elapsedRealtime(),playing(),id)) fail("no completed stereo pairs")
+            else main.postDelayed(this,500)
+        }
+    }
+    private fun fail(reason:String) {
+        if(disposed || failed) return
+        failed=true
+        Log.w("PicoNative3D","Switching to AI: $reason")
+        fallback()
+    }
+    fun start(output:Surface,width:Int,height:Int,rate:Float) {
+        main.postDelayed(timeout,8000)
+        lifecycle.execute {
+            if(disposed) return@execute
+            try {
+                val instance=PicoConverter(context,strength,videoColor)
+                converter=instance
+                instance.onStall={ main.post { fail("converter stalled") } }
+                val input=instance.start(output,width,height,false,rate)
+                main.post {
+                    main.removeCallbacks(timeout)
+                    if(!disposed && !failed) {
+                        ready(input)
+                        main.postDelayed(check,500)
+                    }
+                }
+            } catch(e:Throwable) {
+                main.post { fail(e.message ?: e.javaClass.simpleName) }
+            }
+        }
+    }
+    fun close(after:()->Unit) {
+        disposed=true
+        main.removeCallbacks(timeout)
+        main.removeCallbacks(check)
+        lifecycle.execute {
+            try { converter?.stop() } finally { main.post { after() } }
+        }
+    }
+}
+
+

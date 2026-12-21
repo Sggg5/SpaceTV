@@ -1,0 +1,558 @@
+package com.pico.mydouyin.spatial.ui
+
+import android.content.res.AssetManager
+import com.pico.mydouyin.spatial.player.VideoColor
+import android.graphics.SurfaceTexture
+import android.opengl.EGL14.*
+import android.opengl.GLES20.*
+import android.opengl.GLES11Ext.GL_TEXTURE_EXTERNAL_OES
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.util.Log
+import android.view.Surface
+import com.taobao.android.mnn.MNNNetNative.*
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.Executors
+
+private const val W = 320
+private const val H = 192
+private const val N = W * H
+
+/** Owns the decoder input. The caller owns the PICO output surface. */
+internal class StereoRenderer(
+    private val assets: AssetManager,
+    private val target: Surface,
+    private val ready: (Surface) -> Unit,
+    private val fallback: () -> Unit,
+    private val packedMode: Int = 0,
+    private val cinema: CinemaFrame? = null,
+    private val videoColor: () -> VideoColor,
+    private val onPresented: (() -> Unit)? = null
+) {
+    private val main = Handler(Looper.getMainLooper())
+    private val thread = HandlerThread("StereoGL").apply { start() }
+    private val gl = Handler(thread.looper)
+    private val worker = Executors.newSingleThreadExecutor()
+    @Volatile private var closed = false
+    private var display = EGL_NO_DISPLAY
+    private var context = EGL_NO_CONTEXT
+    private var window = EGL_NO_SURFACE
+    private var decoder: Surface? = null
+    private var source: SurfaceTexture? = null
+    private var program = 0
+    private val matrix = FloatArray(16)
+    private val vertices = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder())
+        .asFloatBuffer().apply { put(floatArrayOf(-1f,-1f, 1f,-1f, -1f,1f, 1f,1f)); rewind() }
+    private val pixels = ByteBuffer.allocateDirect(N * 4)
+    private val map = ByteBuffer.allocateDirect(N)
+    private var newest = 1
+    private var depthTime = 0L
+    private var frameId = 0L
+    private var outputWidth = 0
+    private var outputHeight = 0
+    private var sampleFbo = 0
+    private var lastTimestamp = Long.MIN_VALUE
+    private var busy = true
+    private var hasDepth = false
+    private var lastSample = 0L
+    private var model: DepthModel? = null
+
+    private var correction=EyeCorrection()
+
+    fun adjust(next:EyeCorrection) {
+        gl.post {
+            guarded {
+                if(correction!=next) {
+                    correction=next
+                    if(frameId>0) render(false)
+                }
+            }
+        }
+    }
+
+    fun start() {
+        gl.post {
+            guarded {
+                initGL()
+                if (packedMode != 0) {
+                    main.post { if (!closed) ready(decoder!!) }
+                    return@guarded
+                }
+                worker.execute {
+                    guarded {
+                        model = DepthModel(assets)
+                        gl.post { if (!closed) { busy = false; main.post { if (!closed) ready(decoder!!) } } }
+                    }
+                }
+            }
+        }
+    }
+
+    private inline fun guarded(block: () -> Unit) {
+        if (closed) return
+        try { block() } catch (e: Throwable) {
+            Log.e("StereoRenderer", "Stereo unavailable", e)
+            main.post { if (!closed) fallback() }
+        }
+    }
+
+    fun close(after: () -> Unit) {
+        closed = true
+        gl.post {
+            worker.execute { model?.close() }
+            worker.shutdown()
+            source?.setOnFrameAvailableListener(null)
+            decoder?.release()
+            source?.release()
+            if (display != EGL_NO_DISPLAY) {
+                eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)
+                if (window != EGL_NO_SURFACE) eglDestroySurface(display, window)
+                if (context != EGL_NO_CONTEXT) eglDestroyContext(display, context)
+                eglTerminate(display)
+                eglReleaseThread()
+            }
+            main.post { after() }
+            thread.quitSafely()
+        }
+    }
+
+    private fun initGL() {
+        display = eglGetDisplay(EGL_DEFAULT_DISPLAY)
+        check(eglInitialize(display, null, 0, null, 0))
+        val configs = arrayOfNulls<android.opengl.EGLConfig>(1)
+        val attrs = intArrayOf(EGL_SURFACE_TYPE,EGL_WINDOW_BIT,EGL_RENDERABLE_TYPE,EGL_OPENGL_ES2_BIT,
+            EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_ALPHA_SIZE,8,EGL_NONE)
+        check(eglChooseConfig(display,attrs,0,configs,0,1,IntArray(1),0) && configs[0] != null)
+        context = eglCreateContext(display,configs[0],EGL_NO_CONTEXT,intArrayOf(EGL_CONTEXT_CLIENT_VERSION,2,EGL_NONE),0)
+        window = eglCreateWindowSurface(display,configs[0],target,intArrayOf(EGL_NONE),0)
+        check(eglMakeCurrent(display,window,window,context))
+        val dimension = IntArray(1)
+        check(eglQuerySurface(display,window,EGL_WIDTH,dimension,0))
+        outputWidth = dimension[0]
+        check(eglQuerySurface(display,window,EGL_HEIGHT,dimension,0))
+        outputHeight = dimension[0]
+        check(outputWidth > 0 && outputHeight > 0)
+        Log.i("StereoRenderer","SBS ${outputWidth}x$outputHeight")
+        program = glCreateProgram()
+        fun attach(type: Int, code: String) {
+            val shader = glCreateShader(type)
+            glShaderSource(shader,code)
+            glCompileShader(shader)
+            val status = IntArray(1)
+            glGetShaderiv(shader, GL_COMPILE_STATUS,status,0)
+            check(status[0] == 1) { glGetShaderInfoLog(shader) }
+            glAttachShader(program,shader)
+            glDeleteShader(shader)
+        }
+        attach(GL_VERTEX_SHADER, """
+            attribute vec2 position;
+            varying highp vec2 uv;
+            void main(){ uv=position*0.5+0.5; gl_Position=vec4(position,0.,1.); }
+        """)
+        attach(GL_FRAGMENT_SHADER, """
+            #extension GL_OES_EGL_image_external : require
+            precision highp float;
+            varying vec2 uv;
+            uniform highp samplerExternalOES video;
+            uniform int sourceColor;
+
+            // PQ is absolute (0-10000 nits). HLG uses a 1000-nit reference display.
+            vec3 toLinear(vec3 v) {
+                if(sourceColor==1){
+                    vec3 p=pow(v,vec3(32./2523.));
+                    vec3 t=max(p-3424./4096.,vec3(0.))/(2413./128.-2392./128.*p);
+                    return 10000.*pow(t,vec3(16384./2610.));
+                }
+                if(sourceColor==2){
+                    vec3 scene=mix(v*v/3.,(exp((v-.55991073)/.17883277)+.28466892)/12.,step(.5,v));
+                    float light=dot(scene,vec3(.2627,.6780,.0593));
+                    return 1000.*scene*pow(light,.2);
+                }
+                return mix(v/4.5,pow((v+.0993)/1.0993,vec3(1./.45)),step(.08145,v));
+            }
+            vec3 displayRGB(vec3 encoded){
+                if(sourceColor==0) return encoded;
+                vec3 v=toLinear(clamp(encoded,0.,1.));
+                // Linear BT.2020 to BT.709, with one common luminance shoulder for both eyes.
+                vec3 rgb=vec3(dot(v,vec3(1.660491,-.587641,-.072850)),
+                              dot(v,vec3(-.124550,1.132900,-.008350)),
+                              dot(v,vec3(-.018151,-.100579,1.118730)));
+                float y=dot(v,vec3(.2627,.6780,.0593));
+                float l=y;
+                if(sourceColor!=3){
+                    float x=y/230.;
+                    float excess=max(0.,x-.55);
+                    // A long shoulder reserves distinct output levels even above 4000 nits.
+                    float shoulder=sourceColor==2 ? .621 : .486;
+                    l=min(1.,min(x,.55)+shoulder*(1.-inversesqrt(1.+2.*excess/shoulder)));
+                }
+                // Pull out-of-gamut colours toward neutral without clipping individual channels.
+                vec3 chroma=rgb*(l/max(y,1.e-7))-l;
+                float hi=max(max(chroma.r,chroma.g),chroma.b);
+                float lo=min(min(chroma.r,chroma.g),chroma.b);
+                float k=min(1.,min((1.-l)/max(hi,1.e-7),l/max(-lo,1.e-7)));
+                vec3 outRgb=clamp(l+chroma*k,0.,1.);
+                return mix(12.92*outRgb,1.055*pow(outRgb,vec3(1./2.4))-.055,step(.0031308,outRgb));
+            }
+            uniform sampler2D depthMap;
+            uniform sampler2D previousMap;
+            uniform float phase;
+            uniform mat4 transform;
+            uniform int mode;
+            uniform vec2 pixel;
+            uniform vec2 alignment;
+            uniform float sharpen;
+            uniform int exchange;
+            uniform int singleEye;
+            uniform int cinemaEye;
+            uniform vec2 screenHalf;
+            uniform float glow;
+            uniform int lightPacking;
+            uniform float videoScale;
+            // q is measured in screen half-extents. Use a physical distance
+            // outside the rectangle so the halo stays round on portrait clips.
+            vec4 surround(vec2 q){
+                vec2 outside=max(abs(q)-1.,0.)*screenHalf;
+                float d=length(outside);
+                float spread=1.-exp(-1.38*d);
+                float farBlend=smoothstep(1.15,3.86,length(q*screenHalf));
+                // Fixed colour cells prevent bright edges from being repeated as rings.
+                // Project each direction onto the movie, widening the light with distance.
+                vec2 ray=q/max(1.,max(abs(q.x),abs(q.y)));
+                vec2 reach=max(screenHalf,vec2(.55));
+                vec2 delta=.5*ray*reach;
+                float sigma=.155+.225*spread;
+                vec3 sum=vec3(0.);
+                vec3 energy=vec3(0.);
+                float total=0.;
+                for(int i=-2;i<=2;i++){
+                    for(int j=-2;j<=2;j++){
+                        vec2 cell=vec2(float(i),float(j))*.2;
+                        vec2 diff=(cell*reach-delta)/sigma;
+                        float weight=mix(exp(-.5*dot(diff,diff)),1.,farBlend);
+                        vec3 v=texture2D(depthMap,.5+cell).rgb;
+                        sum+=v*weight;
+                        energy+=v*v*weight;
+                        total+=weight;
+                    }
+                }
+                vec3 light=mix(sum/total,sqrt(energy/total),.48);
+                float luma=dot(light,vec3(.2126,.7152,.0722));
+                light=max(vec3(0.),mix(vec3(luma),light,1.22));
+                light*=min(glow,1.15)*mix(1.08-.42*spread,.52,farBlend);
+                float alpha=(1.-.58*spread)*(1.-smoothstep(1.05,2.98,d));
+                float coverage=smoothstep(.85,1.45,glow);
+                alpha=mix(alpha*min(glow/.85,1.),max(alpha,.975),coverage);
+                alpha=mix(1.,alpha,smoothstep(0.,.20,d));
+                return vec4(clamp(light,0.,1.)*alpha,alpha);
+            }
+            vec3 cinemaEdge(vec2 q,vec3 rgb){
+                // Equal physical radius on both axes and both eyes.
+                float shortSide=min(screenHalf.x,screenHalf.y);
+                float radius=.105*shortSide;
+                vec2 d=(abs(q)-1.)*screenHalf+radius;
+                float sd=length(max(d,vec2(0.)))+min(max(d.x,d.y),0.)-radius;
+                float feather=max(.024*shortSide,2.*max(pixel.x*screenHalf.x,pixel.y*screenHalf.y));
+                if(sd<=-feather) return rgb;
+                return mix(rgb,surround(q).rgb,smoothstep(-feather,0.,sd));
+            }
+            vec4 readEye(vec2 p, vec2 lo, vec2 hi){
+                vec2 q=clamp(p,lo,hi);
+                return texture2D(video,(transform*vec4(q,0.,1.)).xy);
+            }
+            void main(){
+                vec2 movieUV=uv;
+                if(mode==8 || mode==9 || mode==10) movieUV.y=min(1.,uv.y*videoScale);
+                vec2 p=movieUV;
+                if(mode==6){
+                    vec3 avg=vec3(0.);
+                    for(int i=0;i<10;i++) for(int j=0;j<10;j++){
+                        vec2 q=p+(vec2(float(i),float(j))-4.5)/100.;
+                        if(lightPacking==9) q.x*=.5;
+                        if(lightPacking==10) q.y=.5+.5*q.y;
+                        avg+=texture2D(video,(transform*vec4(q,0.,1.)).xy).rgb;
+                    }
+                    gl_FragColor=vec4(displayRGB(avg/100.),1.);
+                    return;
+                }
+                if(mode==7){
+                    gl_FragColor=surround((uv-.5)*8./screenHalf);
+                    return;
+                }
+                if(mode==9 || mode==10){
+                    float eye=singleEye==1 ? 0. : float(cinemaEye);
+                    if(exchange==1) eye=1.-eye;
+                    vec2 extent=mode==9 ? vec2(.5,1.) : vec2(1.,.5);
+                    vec2 origin=(1.-extent)*vec2(eye,1.-eye);
+                    vec2 q=movieUV*2.-1.;
+                    vec2 local=clamp(movieUV+alignment*(.5-eye),pixel*.5,1.-pixel*.5);
+                    vec4 color=readEye(origin+local*extent,origin,origin+extent);
+                    color.rgb=displayRGB(color.rgb);
+                    color.rgb=cinemaEdge(q,color.rgb);
+                    gl_FragColor=vec4(color.rgb,1.);
+                    return;
+                }
+                if(mode==11){
+                    gl_FragColor=vec4(displayRGB(texture2D(video,(transform*vec4(p,0.,1.)).xy).rgb),1.);
+                    return;
+                }
+                if(mode>=3){
+                    // SourceTexture has a bottom-left UV origin. Top is the first view for TB.
+                    vec2 extent=mode==3 ? vec2(.5,1.) : (mode==4 ? vec2(1.,.5) : vec2(1.));
+                    float eye=mode==3 ? step(.5,p.x) : 1.-step(.5,p.y);
+                    if(mode==5 || singleEye==1) eye=0.;
+                    vec2 local=mode==8 ? p : fract(p/extent);
+                    if(singleEye==0 && mode!=5) local+=alignment*(.5-eye);
+                    if(exchange==1) eye=1.-eye;
+                    vec2 origin=(1.-extent)*vec2(eye,1.-eye);
+                    vec2 lo=origin+.5*pixel;
+                    vec2 hi=origin+extent-.5*pixel;
+                    p=origin+local*extent;
+                    vec4 color=readEye(p,lo,hi);
+                    if(sharpen>0.){
+                        vec2 h=vec2(pixel.x,0.);
+                        vec2 v=vec2(0.,pixel.y);
+                        vec3 blur=.25*(readEye(p+h,lo,hi).rgb+readEye(p-h,lo,hi).rgb+
+                                       readEye(p+v,lo,hi).rgb+readEye(p-v,lo,hi).rgb);
+                        color.rgb+=clamp((color.rgb-blur)*sharpen,vec3(-.045),vec3(.045));
+                    }
+                    color.rgb=displayRGB(color.rgb);
+                    if(mode==8){
+                        vec2 q=movieUV*2.-1.;
+                        color.rgb=cinemaEdge(q,color.rgb);
+                    }
+                    gl_FragColor=vec4(color.rgb,1.);
+                    return;
+                }
+                else if(mode!=0){
+                    float eye=uv.x<0.5 ? -1.0 : 1.0;
+                    p.x=fract(uv.x*2.0);
+                    if(mode==2){
+                        // Sample a continuous field, independent of the colour of individual strokes.
+                        float z=texture2D(depthMap,p).r;
+                        if(phase<1.) z=mix(texture2D(previousMap,p).r,z,phase);
+                        float edge=smoothstep(0.,0.05,min(p.x,1.-p.x));
+                        // Bottom subtitles and top station labels stay at screen depth.
+                        float safe=smoothstep(0.21,0.32,p.y)*smoothstep(0.10,0.19,1.-p.y);
+                        p.x+=eye*(z-0.5)*0.007*edge*safe;
+                    }
+                }
+                gl_FragColor=vec4(displayRGB(texture2D(video,(transform*vec4(p,0.,1.)).xy).rgb),1.);
+            }
+        """)
+        glLinkProgram(program)
+        val status = IntArray(1)
+        glGetProgramiv(program,GL_LINK_STATUS,status,0)
+        check(status[0] == 1) { glGetProgramInfoLog(program) }
+        glUseProgram(program)
+        val pos = glGetAttribLocation(program,"position")
+        glEnableVertexAttribArray(pos)
+        glVertexAttribPointer(pos,2,GL_FLOAT,false,0,vertices)
+        fun texture(unit: Int, kind: Int, name: String): Int {
+            val id = IntArray(1)
+            glGenTextures(1,id,0)
+            glActiveTexture(GL_TEXTURE0+unit)
+            glBindTexture(kind,id[0])
+            glTexParameteri(kind,GL_TEXTURE_MIN_FILTER,GL_LINEAR)
+            glTexParameteri(kind,GL_TEXTURE_MAG_FILTER,GL_LINEAR)
+            glTexParameteri(kind,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE)
+            glTexParameteri(kind,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE)
+            glUniform1i(glGetUniformLocation(program,name),unit)
+            return id[0]
+        }
+        for (unit in 1..2) {
+            texture(unit,GL_TEXTURE_2D,if (unit == 1) "depthMap" else "previousMap")
+            if(cinema!=null && unit==1) glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,10,10,0,GL_RGBA,GL_UNSIGNED_BYTE,null)
+            else glTexImage2D(GL_TEXTURE_2D,0,GL_LUMINANCE,W,H,0,GL_LUMINANCE,GL_UNSIGNED_BYTE,null)
+        }
+        val fb = IntArray(1)
+        glGenFramebuffers(1,fb,0)
+        sampleFbo = fb[0]
+        glBindFramebuffer(GL_FRAMEBUFFER,sampleFbo)
+        val rb = IntArray(1)
+        glGenRenderbuffers(1,rb,0)
+        glBindRenderbuffer(GL_RENDERBUFFER,rb[0])
+        glRenderbufferStorage(GL_RENDERBUFFER,android.opengl.GLES30.GL_RGBA8,W,H)
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_RENDERBUFFER,rb[0])
+        check(glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE)
+        glBindFramebuffer(GL_FRAMEBUFFER,0)
+        source = SurfaceTexture(texture(0,GL_TEXTURE_EXTERNAL_OES,"video")).apply {
+            setDefaultBufferSize(if(packedMode==0) outputWidth/2 else outputWidth,cinema?.height ?: outputHeight)
+            setOnFrameAvailableListener({ guarded {
+                updateTexImage()
+                val color=videoColor().frame(dataSpace)
+                glUniform1i(glGetUniformLocation(program,"sourceColor"),color.shader)
+                if (timestamp > 0 && timestamp == lastTimestamp) return@guarded
+                lastTimestamp = timestamp
+                frameId++
+                getTransformMatrix(matrix)
+                glUniformMatrix4fv(glGetUniformLocation(program,"transform"),1,false,matrix,0)
+                render(true)
+            } },gl)
+        }
+        decoder = Surface(source)
+        check(glGetError() == GL_NO_ERROR)
+    }
+
+    private fun render(sample: Boolean) {
+        fun draw(mode: Int, width: Int, height: Int, bottom:Int=0, left:Int=0) {
+            glViewport(left,bottom,width,height)
+            glUniform1i(glGetUniformLocation(program,"mode"),mode)
+            if(mode>=3) {
+                glUniform2f(glGetUniformLocation(program,"pixel"),1f/width,1f/height)
+                glUniform2f(glGetUniformLocation(program,"alignment"),correction.horizontal*.0005f,correction.vertical*.00025f)
+                glUniform1i(glGetUniformLocation(program,"exchange"),if(correction.swap) 1 else 0)
+                glUniform1i(glGetUniformLocation(program,"singleEye"),if(correction.flat) 1 else 0)
+                glUniform1f(glGetUniformLocation(program,"sharpen"),if(correction.sharp) .55f else 0f)
+            }
+            glDrawArrays(GL_TRIANGLE_STRIP,0,4)
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (sample && !busy && now-lastSample >= 80) {
+            lastSample = now
+            busy = true
+            val sampledFrame = frameId
+            glBindFramebuffer(GL_FRAMEBUFFER,sampleFbo)
+            draw(0,W,H)
+            glReadPixels(0,0,W,H,GL_RGBA,GL_UNSIGNED_BYTE,pixels)
+            glBindFramebuffer(GL_FRAMEBUFFER,0)
+            worker.execute {
+                guarded {
+                    model!!.infer(pixels,map)
+                    gl.post {
+                        guarded {
+                            newest = 3 - newest
+                            glActiveTexture(GL_TEXTURE0 + newest)
+                            glTexSubImage2D(GL_TEXTURE_2D,0,0,0,W,H,GL_LUMINANCE,GL_UNSIGNED_BYTE,map)
+                            glActiveTexture(GL_TEXTURE0)
+                            glUniform1i(glGetUniformLocation(program,"depthMap"),newest)
+                            glUniform1i(glGetUniformLocation(program,"previousMap"),3-newest)
+                            depthTime = if (hasDepth) android.os.SystemClock.elapsedRealtime() else 0L
+                            busy = false
+                            hasDepth = true
+                            // Refresh only a stationary frame. Never submit an extra
+                            // display frame just because inference just finished.
+                            gl.postDelayed({
+                                if (frameId == sampledFrame) guarded { render(false) }
+                            }, 160)
+                        }
+                    }
+                }
+            }
+        }
+        glUniform1f(glGetUniformLocation(program,"phase"),((now-depthTime)/72f).coerceIn(0f,1f))
+        if(cinema!=null) {
+            val eyes=if(packedMode==9 || packedMode==10) 2 else 1
+            check(outputWidth==cinema.width*eyes && outputHeight==cinema.totalHeight)
+            glUniform2f(glGetUniformLocation(program,"screenHalf"),cinema.x,cinema.y)
+            glUniform1f(glGetUniformLocation(program,"glow"),correction.glow)
+            glBindFramebuffer(GL_FRAMEBUFFER,sampleFbo)
+            glUniform1f(glGetUniformLocation(program,"videoScale"),(cinema.height+VIDEO_GUARD).toFloat()/cinema.height)
+            glUniform1i(glGetUniformLocation(program,"lightPacking"),packedMode)
+            draw(6,10,10)
+            glActiveTexture(GL_TEXTURE1)
+            glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,10,10)
+            glActiveTexture(GL_TEXTURE0)
+            glBindFramebuffer(GL_FRAMEBUFFER,0)
+            repeat(eyes) { eye ->
+                glUniform1i(glGetUniformLocation(program,"cinemaEye"),eye)
+                draw(7,LIGHT_SIZE,LIGHT_SIZE,cinema.height+VIDEO_GUARD,eye*cinema.width)
+                draw(packedMode,cinema.width,cinema.height+VIDEO_GUARD,0,eye*cinema.width)
+            }
+        } else draw(if (packedMode!=0) packedMode else if (hasDepth) 2 else 1,outputWidth,outputHeight)
+        check(glGetError() == GL_NO_ERROR && eglSwapBuffers(display,window))
+        if(sample && frameId==1L && onPresented!=null) main.post { if(!closed) onPresented.invoke() }
+    }
+}
+
+private class DepthModel(assets: AssetManager) {
+    private val net = nativeCreateNetFromBuffer(assets.open("stereo/depth_cpu.mnn").use { it.readBytes() })
+    private val session: Long
+    private val input: Long
+    private val output: Long
+    private val rgb = FloatArray(3*N)
+    private val depth = FloatArray(N)
+    private val smooth = FloatArray(N)
+    private val temp = FloatArray(N)
+    // Two sliding box passes smooth the displacement only. Never blur the video.
+    private fun soften(input: FloatArray, output: FloatArray, length: Int, stride: Int, lines: Int, step: Int) {
+        val radius = 4
+        for (line in 0 until lines) {
+            val base = line * step
+            var sum = 0f
+            for (i in -radius..radius) sum += input[base + maxOf(0,i)*stride]
+            for (i in 0 until length) {
+                output[base + i*stride] = sum / (2*radius+1)
+                sum += input[base + minOf(length-1,i+radius+1)*stride] -
+                       input[base + maxOf(0,i-radius)*stride]
+            }
+        }
+    }
+    private val ordered = FloatArray(N/8)
+    private var floor = 0f
+    private var range = 0f
+
+    init {
+        check(net != 0L)
+        try {
+            session = nativeCreateSession(net,0,3,null,null)
+            check(session != 0L)
+            input = nativeGetSessionInput(net,session,"src")
+            output = nativeGetSessionOutput(net,session,"depth")
+            check(input != 0L && output != 0L)
+            check(nativeTensorGetDimensions(input).contentEquals(intArrayOf(1,3,H,W)))
+            check(nativeTensorGetData(output,null) == N)
+        } catch (e: Throwable) {
+            close()
+            throw e
+        }
+    }
+
+    fun infer(pixels: ByteBuffer, map: ByteBuffer) {
+        // GL rows start at the bottom. ZipDepth expects top-first planar RGB.
+        for (i in 0 until N) {
+            val p = ((H-1-i/W)*W+i%W)*4
+            for (c in 0..2) rgb[c*N+i] = (pixels[p+c].toInt() and 255)/255f
+        }
+        nativeSetInputFloatData(net,input,rgb)
+        check(nativeRunSession(net,session) == 0)
+        nativeTensorGetData(output,depth)
+        // Estimate a robust range from the central 96% of sampled depths.
+        for (i in ordered.indices) ordered[i] = depth[i*8]
+        ordered.sort()
+        val low = ordered[ordered.size/50]
+        val span = (ordered[ordered.size-1-ordered.size/50]-low).coerceAtLeast(0.003f)
+        check(span.isFinite() && low.isFinite())
+        val gain = if (range == 0f || kotlin.math.abs(low-floor) > range) 1f else 0.22f
+        floor += gain*(low-floor)
+        range += gain*(span-range)
+        for (i in 0 until N) smooth[i] = ((depth[i]-floor)/range).coerceIn(0f,1f)
+        repeat(2) {
+            soften(smooth,temp,W,1,H,W)
+            soften(temp,smooth,H,W,W,1)
+        }
+        for (i in 0 until N) {
+            val p = (H-1-i/W)*W+i%W
+            map.put(p,(smooth[i]*255f+0.5f).toInt().coerceIn(0,255).toByte())
+        }
+    }
+
+    fun close() { nativeReleaseNet(net) }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

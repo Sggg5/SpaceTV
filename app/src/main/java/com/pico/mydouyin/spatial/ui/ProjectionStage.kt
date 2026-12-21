@@ -1,0 +1,584 @@
+package com.pico.mydouyin.spatial.ui
+
+import androidx.compose.foundation.background
+import com.pico.spatial.ui.foundation.content.AttachmentPanelStyle
+import com.pico.spatial.ui.foundation.gesture.detectSpatialTapGesture
+import com.pico.spatial.tracking.controller.ControllerTrackingProvider
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.Alignment
+import com.pico.spatial.ui.design.Slider
+import com.pico.spatial.ui.design.SliderDefaults
+import androidx.compose.foundation.layout.*
+
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import com.pico.mydouyin.spatial.state.SpatialAppStore as Store
+import com.pico.spatial.core.ecs.*
+import com.pico.spatial.core.ecs.anchor.AnchorTarget
+import com.pico.spatial.core.ecs.resource.*
+import com.pico.spatial.core.math.*
+import com.pico.spatial.ui.foundation.content.SpatialView
+import com.pico.spatial.ui.platform.containers.*
+import com.pico.spatial.ui.design.Text
+import kotlinx.coroutines.*
+import kotlin.math.*
+import androidx.compose.ui.platform.LocalDensity
+import com.pico.spatial.ui.platform.LocalPhysicalLengthConverter
+import com.pico.spatial.ui.platform.LengthUnit
+
+internal object ProjectionStage {
+    const val id="vr-projection"
+    val recent=android.util.LruCache<String,ViewSpec>(24)
+    var active by mutableStateOf(false)
+    var currentPanels:CinemaPanels?=null
+    var cinemaEntry=false
+    var automaticEntry=false
+    suspend fun enter(nav:SpatialNavigator,cinema:Boolean=false,automatic:Boolean=false):Boolean {
+        if(active) return true
+        automaticEntry=automatic
+        cinemaEntry=cinema
+        active=true
+        var ok=false
+        try {
+            if(Store.isCinemaStageOpen) nav.closeStage()
+            val result=nav.openStage(id,style=if(cinema) StageStyle.Mixed else StageStyle.Full)
+            android.util.Log.i("Projection","Stage result $result")
+            ok=result is OpenStageResult.Allowed
+            return ok
+        } finally { if(!ok) active=false }
+    }
+}
+
+private class DisplayedOutput {
+    var material:VideoMaterial?=null
+    var release:(()->Unit)?=null
+    fun clear() {
+        release?.invoke()
+        release=null
+        material=null
+    }
+}
+
+@Composable
+internal fun ProjectionScreen() {
+    val engine=Store.playbackEngine
+    val nav=LocalSpatialNavigator.current
+    val scope=rememberCoroutineScope()
+    val assets=LocalContext.current.assets
+    val session=Store.currentSession
+    var cinemaEntry by remember { mutableStateOf(ProjectionStage.cinemaEntry) }
+    val key=session?.let { cinemaEntry.toString()+it.source.id+"|"+it.id+"|"+it.title }
+    val source=engine.sourceProbe
+    val layout=source.layout(engine.videoWidth,engine.videoHeight)
+    val recognized=source.immersiveSpec(engine.videoWidth,engine.videoHeight)
+    val detected=when {
+        !cinemaEntry && recognized!=null -> recognized.packing
+        layout.horizontal -> Packing.SBS
+        layout.vertical -> Packing.TB
+        source.override==StereoLayout.MONO -> Packing.MONO
+        else -> null
+    }
+    val firstSource=remember { source }
+    val initial=when {
+        cinemaEntry -> ViewSpec(Projection.CINEMA,Packing.MONO)
+        recognized!=null -> recognized
+        ProjectionStage.automaticEntry && source!==firstSource -> ViewSpec(Projection.FLAT,detected ?: Packing.MONO)
+        else -> projectionHint(session?.title.orEmpty())
+    }
+    var view by remember(key,source) {
+        val cached=key?.let { ProjectionStage.recent.get(it) }
+        mutableStateOf(cached?.takeIf { (it.projection==Projection.CINEMA)==cinemaEntry &&
+            (!ProjectionStage.automaticEntry || it.projection==initial.projection) } ?: initial)
+    }
+    var manualProjection by remember(source) { mutableStateOf(false) }
+    val autoEnabled=LocalContext.current.getSharedPreferences("projection",android.content.Context.MODE_PRIVATE)
+        .getBoolean("autoImmersive",true)
+    LaunchedEffect(source,recognized) {
+        source.entryHandled=true
+        if(!manualProjection && recognized!=null && (source!==firstSource && autoEnabled || !cinemaEntry)) {
+            cinemaEntry=false
+            view=view.copy(projection=recognized.projection,packing=recognized.packing,fov=recognized.fov)
+        }
+    }
+    var manualPacking by remember(key,source) { mutableStateOf(false) }
+    LaunchedEffect(key,source,detected) {
+        if(!manualPacking && detected!=null) view=view.copy(packing=detected)
+    }
+    LaunchedEffect(key,view) { if(key!=null) ProjectionStage.recent.put(key,view.copy(yaw=0)) }
+    val root=remember { AnchorEntity(AnchorTarget.createCameraTarget()).apply {
+        components[AnchorComponent::class.java]?.trackingMode=AnchorComponent.TrackingMode.ONCE
+    } }
+
+    val level=remember { Entity() }
+    val rig=remember { Entity() }
+    val video=remember { Entity() }
+    val prefs=LocalContext.current.getSharedPreferences("projection",android.content.Context.MODE_PRIVATE)
+    LaunchedEffect(key,source,view.projection) {
+        if(view.projection==Projection.CINEMA) view=view.copy(eyes=view.eyes.copy(glow=prefs.getFloat("glow",.85f)))
+    }
+    var placement by remember {
+        mutableStateOf(CinemaPlacement(prefs.getInt("cinemaDistanceDm",75),prefs.getInt("cinemaSize",100)).bounded())
+    }
+    fun place(value:CinemaPlacement) {
+        placement=value.bounded()
+    }
+    DisposableEffect(Unit) {
+        onDispose { prefs.edit().putInt("cinemaDistanceDm",placement.decimeters).putInt("cinemaSize",placement.zoom).apply() }
+    }
+    LaunchedEffect(placement.zoom,placement.decimeters) {
+        delay(350)
+        prefs.edit().putInt("cinemaDistanceDm",placement.decimeters).putInt("cinemaSize",placement.zoom).apply()
+    }
+    val displayed=remember { DisplayedOutput() }
+    val width=engine.videoWidth.takeIf { it>0 } ?: 3840
+    val height=engine.videoHeight.takeIf { it>0 } ?: 1920
+    val aspect=(width.toFloat()/height*if(layout.half && detected==view.packing && view.projection!=Projection.FISH) 1f else when(view.packing) {
+        Packing.SBS -> .5f
+        Packing.TB -> 2f
+        Packing.MONO -> 1f
+    }).coerceIn(.25f,4f)
+    val frame=if(view.projection==Projection.CINEMA) CinemaFrame.fit(
+        if(view.packing==Packing.SBS) width/2 else width,
+        if(view.packing==Packing.TB) height/2 else height,aspect) else null
+    val app=LocalContext.current.applicationContext
+    val strength=remember {
+        PicoStrengthControl(prefs.getInt("picoDepth",PicoStrength.MODERATE.level)) { level ->
+            prefs.edit().putInt("picoDepth",level).apply()
+        }
+    }
+    val sides=remember { CinemaPanels() }
+    LaunchedEffect(source,cinemaEntry) { sides.conversion=false }
+    val convert=sides.conversion
+    var nativeFailed by remember(source,convert) { mutableStateOf(false) }
+    val route=stereoRoute(frame!=null && convert && view.packing==Packing.MONO,nativeFailed,engine.videoWidth,engine.videoHeight)
+    val cinemaEyes=if(frame!=null && (route!=StereoRoute.FLAT || view.packing!=Packing.MONO)) 2 else 1
+    val displayMode=if(cinemaEyes==2) Packing.SBS.mode else view.packing.mode
+    var colorUnavailable by remember(source) { mutableStateOf(false) }
+    val mapColor=engine.videoColor.shader!=0 && !colorUnavailable
+    val packedMode=if(route!=StereoRoute.FLAT) 9 else if(frame!=null) when(view.packing) { Packing.MONO->8; Packing.SBS->9; Packing.TB->10 } else if(view.eyes==EyeCorrection()) (if(mapColor) 11 else 0) else when(view.packing) {
+        Packing.SBS -> 3
+        Packing.TB -> 4
+        Packing.MONO -> 5
+    }
+    var adjuster by remember { mutableStateOf<StereoRenderer?>(null) }
+    LaunchedEffect(adjuster,view.eyes) { adjuster?.adjust(view.eyes) }
+    var centered by remember { mutableIntStateOf(0) }
+
+    val sideSize=IntSize(960,1580)
+    val sideWidth=with(LocalDensity.current) { sideSize.width.toDp() }
+    val nativeWidth=LocalPhysicalLengthConverter.current.dpToLength(sideWidth,LengthUnit.Meters).coerceAtLeast(.01f)
+    val entities=remember { mutableStateMapOf<Int,Entity>() }
+    for(side in listOf(-1,1)) {
+        val panel=entities[side] ?: continue
+        val enabled=frame!=null && (if(side<0) sides.home else sides.details)
+        val wing=frame?.let {
+            cinemaWing(it.x,it.y,placement.zoom,0,side,sideSize.width.toFloat()/sideSize.height,placement.distance)
+        }
+        LaunchedEffect(panel,enabled,wing,nativeWidth) {
+            if(enabled && wing!=null) {
+                val angle=wing.angle
+                val scale=wing.width/nativeWidth
+                val pose=panel.components[TransformComponent::class.java] ?: TransformComponent().also { panel.components.set(it) }
+                pose.position=Vector3(wing.x,0f,wing.z)
+                pose.quaternion=Quat(0f,-sin(angle/2),0f,cos(angle/2))
+                pose.scaleVector=Vector3(scale,scale,1f)
+            }
+            panel.enabled=enabled
+        }
+    }
+    var initialized by remember { mutableStateOf(false) }
+    var controlPanel by remember { mutableStateOf<Entity?>(null) }
+    var controlPose by remember { mutableStateOf<TransformComponent?>(null) }
+    var captionPose by remember { mutableStateOf<TransformComponent?>(null) }
+    var hudVisible by remember { mutableStateOf(true) }
+    LaunchedEffect(controlPanel,hudVisible) { controlPanel?.enabled=hudVisible }
+    if(frame!=null) CinemaShortcut(placement,::place)
+    if(!hudVisible) DisposableEffect(Unit) {
+        val provider=runCatching { ControllerTrackingProvider() }.getOrNull()
+        val armed=java.util.concurrent.atomic.AtomicBoolean(false)
+        val listener=ControllerTrackingProvider.ControllerActionListener { a ->
+            val down=a.left.triggerPressed || a.right.triggerPressed || a.right.aButtonPressed || a.left.xButtonPressed
+            if(!down) armed.set(true)
+            else if(armed.compareAndSet(true,false)) scope.launch { hudVisible=true }
+        }
+        runCatching { provider?.addControllerActionListener(listener);provider?.start() }
+        onDispose { runCatching { provider?.removeControllerActionListener(listener);provider?.stop() } }
+    }
+    LaunchedEffect(initialized,frame,placement,engine.captions.positionIndex,hudVisible) {
+        if(!initialized) return@LaunchedEffect
+        fun pose(entity:Entity)=entity.components[TransformComponent::class.java]
+            ?: TransformComponent().also { entity.components.set(it) }
+        val cinema=frame!=null
+        val q=if(cinema) placement.rotation() else floatArrayOf(0f,0f,0f,1f)
+        pose(rig).quaternion=Quat(q[0],q[1],q[2],q[3])
+        val size=if(cinema) placement.zoom/100f else 1f
+        val distance=if(cinema) placement.distance else cinemaDistance
+        pose(video).apply {
+            scaleVector=Vector3(size,size,1f)
+            position=Vector3(0f,0f,cinemaDistance-distance)
+        }
+        val halfHeight=if(frame!=null) placement.halfAngleTangent*frame.y else .33f
+        val depth=if(cinema) distance*.75f else 1.6f
+        val barY=if(cinema) (halfHeight+.045f).coerceIn(.22f,.62f) else .25f
+        controlPose?.apply {
+            position=Vector3(0f,-depth*barY,-depth)
+            val scale=2.7f*depth/1.6f
+            scaleVector=Vector3(scale,scale,1f)
+        }
+        val inset=(halfHeight*.80f).coerceAtMost(.44f)
+        val y=when(engine.captions.positionIndex) {
+            0 -> if(cinema) inset else .36f/1.58f
+            1 -> 0f
+            else -> if(cinema) -(if(hudVisible) minOf(inset,barY-.075f) else inset)
+                else (if(hudVisible) -.13f else -.43f)/1.58f
+        }
+        captionPose?.apply {
+            val d=if(cinema) distance*.9f else 1.58f
+            position=Vector3(0f,d*y,-d)
+            val scale=2.3f*d/1.58f
+            scaleVector=Vector3(scale,scale,1f)
+        }
+    }
+    val exit:()->Unit={ scope.launch { nav.closeStage() }; Unit }
+    DisposableEffect(Unit) {
+        ProjectionStage.currentPanels=sides
+        ProjectionStage.active=true
+        val hidden=mutableListOf<Pair<String,String?>>()
+        fun hide(id:String,tag:String?) {
+            if(runCatching { nav.minimizeWindowContainer(id,tag) }.getOrDefault(false)) hidden.add(id to tag)
+        }
+        hide(Store.DISCOVERY_WINDOW_ID,null)
+        if(Store.isDrawerWindowOpen) hide(Store.DRAWER_WINDOW_ID,Store.DRAWER_WINDOW_TAG)
+        hide(Store.PLAYER_WINDOW_ID,Store.PLAYER_WINDOW_TAG)
+        onDispose {
+            engine.attachProjection(null)
+            displayed.clear()
+            hidden.forEach { (id,tag) -> runCatching { nav.restoreWindowContainer(id,tag) } }
+            ProjectionStage.currentPanels=null
+            ProjectionStage.active=false
+            root.destroy()
+
+        }
+    }
+    val gestureContext=LocalContext.current
+    SpatialView(modifier=Modifier.fillMaxSize().pointerInput(gestureContext) {
+        detectSpatialTapGesture(context=gestureContext,targetedToEntity=null) {
+            if(!hudVisible) hudVisible=true
+        }
+    },
+        initial={ content,panels ->
+
+            content.addEntity(root)
+            root.addChild(level)
+            level.addChild(rig)
+            rig.addChild(video)
+            for(side in listOf(-1,1)) panels.entity("side$side")?.let { panel ->
+                panel.enabled=false
+                rig.addChild(panel)
+                entities[side]=panel
+            }
+            panels.entity("controls")?.let { panel ->
+                rig.addChild(panel)
+                val transform=panel.components[TransformComponent::class.java] ?: TransformComponent().also { panel.components.set(it) }
+                controlPanel=panel
+                controlPose=transform
+                transform.position=Vector3(0f,-.54f,-1.6f)
+                transform.scaleVector=Vector3(2.7f,2.7f,1f)
+                android.util.Log.i("Projection","Attached controls")
+            }
+            panels.entity("captions")?.let { panel ->
+                rig.addChild(panel)
+                val transform=panel.components[TransformComponent::class.java] ?: TransformComponent().also { panel.components.set(it) }
+                captionPose=transform
+                transform.scaleVector=Vector3(2.3f,2.3f,1f)
+            }
+            initialized=true
+        },
+        attachments={
+            for(side in listOf(-1,1)) {
+                AttachmentPanel("side$side",style=cinemaPanelStyle,size=sideSize,alignment=AttachmentPanelComponent.Alignment.CENTER) {
+                    if(frame!=null && (if(side<0) sides.home else sides.details)) CinemaGlassTheme { sides.Panel(side<0) }
+                }
+            }
+            AttachmentPanel("captions",IntSize(1600,420),AttachmentPanelComponent.Alignment.CENTER) {
+                GlassTheme { CaptionLine(Modifier.fillMaxSize(),true) }
+            }
+            AttachmentPanel("controls",style=if(frame!=null) cinemaPanelStyle else AttachmentPanelStyle(cornerRadius=26.dp),alignment=AttachmentPanelComponent.Alignment.TOP_CENTER) {
+                ProjectionPanelTheme(frame!=null) {
+                    ProjectionControls(sides,placement,::place,route,strength,{ packing,enable ->
+                        manualPacking=true
+                        sides.conversion=enable
+                        view=view.copy(packing=packing,eyes=EyeCorrection(glow=view.eyes.glow))
+                    },view,{
+                        if(it.projection==Projection.CINEMA && it.eyes.glow!=view.eyes.glow && view.projection==Projection.CINEMA)
+                            prefs.edit().putFloat("glow",it.eyes.glow).apply()
+                        if(it.projection!=view.projection || it.fov!=view.fov) manualProjection=true
+                        if(it.projection==view.projection && it.packing!=view.packing) manualPacking=true
+                        view=if(!manualPacking && detected!=null) it.copy(packing=detected) else it
+                        cinemaEntry=it.projection==Projection.CINEMA
+                    },{if(frame!=null) place(placement.copy(yaw=0,pitch=0)); centered++},exit,hudVisible,{hudVisible=it})
+                }
+            }
+        })
+    if(!initialized) return
+    LaunchedEffect(centered) {
+        if(centered>0) {
+            root.components.set(AnchorComponent(AnchorTarget.createCameraTarget(),AnchorComponent.TrackingMode.ONCE))
+        }
+    }
+    LaunchedEffect(initialized,centered,frame!=null) {
+        if(!initialized) return@LaunchedEffect
+        val transform=level.components[TransformComponent::class.java] ?: TransformComponent().also { level.components.set(it) }
+        if(frame==null) {
+            transform.quaternion=Quat(0f,0f,0f,1f)
+            return@LaunchedEffect
+        }
+        // Cancel roll only, preserving the gaze direction captured by the anchor.
+        repeat(32) {
+            withFrameNanos { }
+            val origin=root.convertPositionTo(Vector3(0f,0f,0f),null).y
+            val right=root.convertPositionTo(Vector3(1f,0f,0f),null).y-origin
+            val up=root.convertPositionTo(Vector3(0f,1f,0f),null).y-origin
+            if(right*right+up*up>.01f) {
+                val half=atan2(-right,up)*.5f
+                transform.quaternion=Quat(0f,0f,sin(half),cos(half))
+            }
+        }
+    }
+    val geometry=if(frame!=null) view.copy(eyes=EyeCorrection(),yaw=0,zoom=100) else view.copy(eyes=EyeCorrection())
+    LaunchedEffect(geometry,aspect,frame) {
+        try {
+            val mesh=projectionMesh(geometry,aspect,frame)
+            val component=video.components[VideoComponent::class.java]
+            if(component==null) {
+                val first=displayed.material ?: VideoMaterial(if(frame!=null) BlendingMode.TRANSPARENT else BlendingMode.OPAQUE,displayMode,MaterialCullingMode.NONE)
+                video.components.set(VideoComponent(mesh,first))
+            } else component.setMesh(mesh)
+            android.util.Log.i("Projection","Mesh $geometry eyeAspect=$aspect")
+        } catch(e:Exception) {
+            android.util.Log.e("Projection","Mesh failed",e)
+            exit()
+        }
+    }
+    DisposableEffect(packedMode,width,height,frame,route,displayMode) {
+        val material=VideoMaterial(if(frame!=null) BlendingMode.TRANSPARENT else BlendingMode.OPAQUE,displayMode,MaterialCullingMode.NONE)
+        // setMaterial releases its predecessor. Own the material until the renderer is detached.
+        material.toGlobal()
+        var obsolete=false
+        var released=false
+        var closePipeline:()->Unit={}
+        fun release() {
+            if(released) return
+            released=true
+            material.unbindSurfaceRenderTexture()
+            closePipeline()
+            material.close()
+        }
+        fun present() {
+            if(obsolete || released || displayed.material===material) return
+            video.components[VideoComponent::class.java]?.setMaterial(material)
+            displayed.clear()
+            displayed.material=material
+            displayed.release=::release
+            sides.presented=route
+            android.util.Log.i("Projection","Presented $route $displayMode")
+        }
+        val scale=minOf(1.0,8192.0/maxOf(width,height),kotlin.math.sqrt(33554432.0/width/height))
+        val target=runCatching {
+            if(frame!=null) SurfaceRenderTexture(frame.width*cinemaEyes,frame.totalHeight)
+            else SurfaceRenderTexture((width*scale).toInt().coerceAtLeast(64),(height*scale).toInt().coerceAtLeast(64))
+        }.getOrElse {
+            android.util.Log.w("Projection","Native resolution unavailable, using smaller surface",it)
+            val fallback=minOf(1f,4096f/maxOf(width,height))
+            SurfaceRenderTexture((width*fallback).toInt().coerceAtLeast(64),(height*fallback).toInt().coerceAtLeast(64))
+        }
+        target.toGlobal()
+        material.bindSurfaceRenderTexture(target)
+        val output=target.acquireSurface()
+        var native:NativeStereoOutput?=null
+        var ai:StereoRenderer?=null
+        val renderer=if(output!=null && packedMode!=0) {
+            StereoRenderer(assets,output,{ surface ->
+                if(!obsolete) when(route) {
+                    StereoRoute.FLAT -> engine.attachProjection(surface)
+                    StereoRoute.PICO -> native=NativeStereoOutput(app,strength,{engine.videoColor},{engine.isPlaying},
+                        {if(!obsolete) engine.attachProjection(it)},{if(!obsolete) nativeFailed=true}).also {
+                            it.start(surface,width,height,engine.stereoFrameRate())
+                        }
+                    StereoRoute.AI -> ai=StereoRenderer(assets,surface,{if(!obsolete) engine.attachProjection(it)},{ if(!obsolete) {
+                        sides.conversion=false
+                        Store.showToast("转 3D 不可用，已恢复 2D")
+                    } },videoColor={engine.videoColor}).also { it.start() }
+                }
+            },{
+                if(!obsolete) {
+                colorUnavailable=true
+                view=view.copy(projection=if(frame!=null) Projection.FLAT else view.projection,eyes=EyeCorrection())
+                Store.showToast("画面增强不可用，已恢复原画")
+                }
+            },packedMode,frame,{if(route==StereoRoute.FLAT) engine.videoColor else com.pico.mydouyin.spatial.player.VideoColor.SDR},::present).also {
+                adjuster=it
+                it.start()
+                it.adjust(view.eyes)
+            }
+        } else {
+            if(output!=null) engine.attachProjection(output) else exit()
+            null
+        }
+        closePipeline={
+            val release:()->Unit={ if(renderer==null) target.close() else renderer.close { target.close() } }
+            when {
+                native!=null -> native?.close(release)
+                ai!=null -> ai?.close(release)
+                else -> release()
+            }
+        }
+        if(renderer==null || displayed.material==null || frame==null) present()
+        onDispose {
+            obsolete=true
+            adjuster=null
+            if(displayed.material!==material) release()
+        }
+    }
+}
+
+@Composable
+private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,place:(CinemaPlacement)->Unit,route:StereoRoute,strength:PicoStrengthControl,choose3D:(Packing,Boolean)->Unit,v:ViewSpec,set:(ViewSpec)->Unit,center:()->Unit,exit:()->Unit,visible:Boolean,show:(Boolean)->Unit) {
+    val engine=Store.playbackEngine
+    var menu by remember { mutableStateOf("") }
+    var drag by remember { mutableStateOf<Float?>(null) }
+    var pressed by remember { mutableStateOf(false) }
+    val duration=engine.durationMs
+    LaunchedEffect(visible,engine.isPlaying,pressed,drag!=null,menu) {
+        if(visible && menu!="screen" && engine.isPlaying && !pressed && drag==null) {
+            delay(when(menu) { "" -> 3000L; "align","screen" -> 15000L; else -> 7000L })
+            menu=""
+            show(false)
+        }
+    }
+    val panelWidth=with(LocalDensity.current) { 1500.toDp() }
+    Column(Modifier.width(panelWidth).wrapContentHeight().pointerInput(Unit) {
+        try {
+            awaitPointerEventScope {
+                while(true) pressed=awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
+            }
+        } finally { pressed=false }
+    },verticalArrangement=Arrangement.Bottom,horizontalAlignment=Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxWidth().cinemaSurface().padding(14.dp),
+            horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            if(menu=="" && v.projection==Projection.CINEMA) {
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    SourceChoice("调屏",true) { menu="screen" }
+                    SourceChoice("光晕") { menu="format" }
+                    SourceChoice(if(route==StereoRoute.FLAT) "3D" else "3D 已开启",route!=StereoRoute.FLAT) { menu="3d" }
+                    sides.Buttons()
+                }
+            }
+            if(menu=="screen" && v.projection==Projection.CINEMA) CinemaAdjustment(placement,place,center) { menu="" }
+            if(menu=="3d" && v.projection==Projection.CINEMA) {
+                Row(horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+                    SourceChoice("普通 2D",route==StereoRoute.FLAT && v.packing==Packing.MONO) { choose3D(Packing.MONO,false) }
+                    SourceChoice("转 3D",route!=StereoRoute.FLAT) { choose3D(Packing.MONO,true) }
+                    SourceChoice("左右 3D",v.packing==Packing.SBS) { choose3D(Packing.SBS,false) }
+                    SourceChoice("上下 3D",v.packing==Packing.TB) { choose3D(Packing.TB,false) }
+                    SourceChoice("完成",true) { menu="" }
+                }
+                if(route==StereoRoute.PICO) Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text("PICO 立体强度",color=GlassInk)
+                    PicoStrength.entries.forEach { level -> SourceChoice(level.label,strength.selected==level) { strength.select(level) } }
+                } else if(route==StereoRoute.AI) Text("AI 立体转换",color=GlassSecondary)
+            } else if(menu=="captions") CaptionOptions() else if(menu=="format") {
+                Text("解码分辨率  ${engine.videoWidth} × ${engine.videoHeight} · ${engine.videoColor.label}",color=GlassSecondary)
+                Row(horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+                    Projection.entries.forEach { mode ->
+                        SourceChoice(mode.label,v.projection==mode) {
+                            val packing=when {
+                                mode==Projection.CINEMA -> Packing.MONO
+                                v.projection==Projection.CINEMA && mode==Projection.HALF -> Packing.SBS
+                                else -> v.packing
+                            }
+                            set(v.copy(projection=mode,packing=packing,eyes=EyeCorrection(),zoom=100))
+                        }
+                    }
+                    SourceChoice("完成") { menu="" }
+                }
+                Row(horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+                    if(v.projection==Projection.CINEMA) {
+                        Text("光晕",color=GlassInk)
+                        listOf("柔和" to .52f,"标准" to .85f,"浓郁" to 1.15f,"沉浸" to 1.45f).forEach { (label,level) ->
+                            SourceChoice(label,v.eyes.glow==level) { set(v.copy(eyes=v.eyes.copy(glow=level))) }
+                        }
+                    } else Packing.entries.forEach { p -> SourceChoice(p.label,v.packing==p) { set(v.copy(packing=p,eyes=EyeCorrection(sharp=v.eyes.sharp))) } }
+                    if(v.packing!=Packing.MONO) SourceChoice("交换左右眼",v.eyes.swap) { set(v.copy(eyes=v.eyes.copy(swap=!v.eyes.swap))) }
+                    if(v.projection==Projection.FISH) SourceChoice("${v.fov}°") {
+                        set(v.copy(fov=when(v.fov){180->190;190->200;200->220;else->180}))
+                    }
+                }
+            } else if(menu=="comfort" || menu=="align" || menu=="more") {
+                ViewingComfort(v,set,center,menu) { menu=it }
+            }
+            if(duration>0 && Store.currentSession?.isLive!=true) {
+                val time=drag?.toLong() ?: engine.positionMs.coerceIn(0L,duration)
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Text(formatDurationMs(time),color=GlassInk)
+                    Box(Modifier.weight(1f),propagateMinConstraints=true) {
+                        Slider(value=time.toFloat(),valueRange=0f..duration.toFloat(),
+                            onValueChange={drag=it},
+                            onValueChangeFinished={drag?.let { engine.seekTo(it.toLong()) };drag=null},
+                            sliderSpec=SliderDefaults.Regular)
+                    }
+                    Text(formatDurationMs(duration),color=GlassInk)
+                }
+            }
+            Row(horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+                SourceChoice(if(v.projection==Projection.CINEMA) "氛围影院" else "视频格式 · ${v.projection.label} ${v.packing.label}",menu=="format") {
+                    menu=if(menu=="format") "" else "format"
+                }
+                SourceChoice("舒适度",menu=="comfort" || menu=="align" || menu=="more") { menu=if(menu=="comfort" || menu=="align" || menu=="more") "" else "comfort" }
+                SourceChoice("字幕 / 音轨",menu=="captions") { menu=if(menu=="captions") "" else "captions" }
+                if(engine.durationMs>0) SourceChoice("−10秒") { engine.seekTo((engine.positionMs-10000).coerceAtLeast(0)) }
+                SourceChoice(if(engine.isPlaying) "暂停" else "播放") { engine.togglePlayPause() }
+                if(engine.durationMs>0) SourceChoice("+10秒") { engine.seekTo((engine.positionMs+10000).coerceAtMost(engine.durationMs)) }
+                SourceChoice("退出沉浸",true,exit)
+            }
+        }
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+@Composable
+private fun ProjectionPanelTheme(cinema:Boolean,content:@Composable () -> Unit) {
+    if(cinema) CinemaGlassTheme(content) else GlassTheme(content)
+}
