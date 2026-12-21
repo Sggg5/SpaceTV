@@ -138,8 +138,16 @@ internal fun ProjectionScreen() {
         prefs.edit().putInt("cinemaDistanceDm",placement.decimeters).putInt("cinemaSize",placement.zoom).apply()
     }
     val displayed=remember { DisplayedOutput() }
-    val width=engine.videoWidth.takeIf { it>0 } ?: 3840
-    val height=engine.videoHeight.takeIf { it>0 } ?: 1920
+    var lastValidW by remember { mutableIntStateOf(engine.videoWidth.takeIf { it>0 } ?: 1920) }
+    var lastValidH by remember { mutableIntStateOf(engine.videoHeight.takeIf { it>0 } ?: 1080) }
+    if(engine.videoWidth>0 && engine.videoHeight>0) {
+        lastValidW=engine.videoWidth
+        lastValidH=engine.videoHeight
+    }
+    // Keep the previous valid resolution while the next video is buffering (videoWidth/Height
+    // temporarily reset to 0) so switching videos never churns through a bogus 3840x2308 surface.
+    val width=lastValidW
+    val height=lastValidH
     val aspect=(width.toFloat()/height*if(layout.half && detected==view.packing && view.projection!=Projection.FISH) 1f else when(view.packing) {
         Packing.SBS -> .5f
         Packing.TB -> 2f
