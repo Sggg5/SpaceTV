@@ -55,6 +55,7 @@ internal class LiveCaptions(private val context:Context,private val scope:Corout
     private var deadline=0L
     private val http=OkHttpClient.Builder().callTimeout(6,TimeUnit.SECONDS).build()
     private val cache=android.util.LruCache<String,String>(200)
+    private val offlineMt=OfflineTranslator(OfflineTranslator.defaultRoot(context))
     private val slots=Semaphore(3)
     private class Cue(val start:Long,val end:Long,val text:String) {
         var translation=""
@@ -242,6 +243,18 @@ internal class LiveCaptions(private val context:Context,private val scope:Corout
         cue.pending=true
         launch {
             try {
+                // Prefer local offline MarianMT (ja-zh / en-zh) when translating to Chinese.
+                if(!japaneseTarget) {
+                    val pair=OfflineTranslator.detectSourcePair(cue.text,japaneseSpeech)
+                    if(offlineMt.hasModel(pair)) {
+                        val localResult=withContext(Dispatchers.Default) { offlineMt.translate(cue.text,pair) }
+                        if(!localResult.isNullOrBlank()) {
+                            cache.put(key,localResult)
+                            if(localResult!=cue.text) cue.translation=localResult
+                            return@launch
+                        }
+                    }
+                }
                 slots.withPermit {
                     val url="https://api.mymemory.translated.net/get".toHttpUrl().newBuilder()
                         .addQueryParameter("langpair","$lang|$target").addQueryParameter("q",cue.text).build()

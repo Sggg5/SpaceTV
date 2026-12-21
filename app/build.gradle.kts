@@ -48,6 +48,7 @@ android {
 
 dependencies {
     implementation(files("libs/sherpa-onnx-2.0.4.jar"))
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     implementation(files("libs/jcifs-3.0.6.jar", "libs/slf4j-api-1.7.36.jar", "libs/bcprov-jdk18on-1.85.jar"))
     implementation(files("libs/jsoup-1.18.3.jar"))
     implementation(libs.androidx.core.ktx)

@@ -58,7 +58,7 @@ internal fun CaptionOptions() {
             }
         }
         if(ai) {
-            Text("双语和仅译文会将识别文字发给 MyMemory，音频留在本机",color=GlassSecondary)
+            Text("日/英→中优先使用本机离线翻译模型；未安装模型时回退到 MyMemory",color=GlassSecondary)
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 Text("已预读 ${captions.aheadMs/1000} 秒",color=GlassSecondary,modifier=Modifier.align(Alignment.CenterVertically))
                 SourceChoice(if(captions.japaneseSpeech) "原声 · 日语" else "原声 · 自动",captions.japaneseSpeech) {
