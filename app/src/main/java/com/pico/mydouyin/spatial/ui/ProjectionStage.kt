@@ -119,8 +119,9 @@ internal fun ProjectionScreen() {
     val prefs=LocalContext.current.getSharedPreferences("projection",android.content.Context.MODE_PRIVATE)
     LaunchedEffect(key,source,view.projection) {
         val savedEnhance=prefs.getInt("enhance",0).coerceIn(0,3)
+        val savedInterp=prefs.getBoolean("interp",false)
         val savedGlow=if(view.projection==Projection.CINEMA) prefs.getFloat("glow",.85f) else view.eyes.glow
-        view=view.copy(eyes=view.eyes.copy(glow=savedGlow,enhance=savedEnhance))
+        view=view.copy(eyes=view.eyes.copy(glow=savedGlow,enhance=savedEnhance,interp=savedInterp))
     }
     var placement by remember {
         mutableStateOf(CinemaPlacement(prefs.getInt("cinemaDistanceDm",75),prefs.getInt("cinemaSize",100)).bounded())
@@ -329,12 +330,14 @@ internal fun ProjectionScreen() {
                     ProjectionControls(sides,placement,::place,route,strength,{ packing,enable ->
                         manualPacking=true
                         sides.conversion=enable
-                        view=view.copy(packing=packing,eyes=EyeCorrection(glow=view.eyes.glow,enhance=view.eyes.enhance))
+                        view=view.copy(packing=packing,eyes=EyeCorrection(glow=view.eyes.glow,enhance=view.eyes.enhance,interp=view.eyes.interp))
                     },view,{
                         if(it.projection==Projection.CINEMA && it.eyes.glow!=view.eyes.glow && view.projection==Projection.CINEMA)
                             prefs.edit().putFloat("glow",it.eyes.glow).apply()
                         if(it.eyes.enhance!=view.eyes.enhance)
                             prefs.edit().putInt("enhance",it.eyes.enhance).apply()
+                        if(it.eyes.interp!=view.eyes.interp)
+                            prefs.edit().putBoolean("interp",it.eyes.interp).apply()
                         if(it.projection!=view.projection || it.fov!=view.fov) manualProjection=true
                         if(it.projection==view.projection && it.packing!=view.packing) manualPacking=true
                         view=if(!manualPacking && detected!=null) it.copy(packing=detected) else it
@@ -525,7 +528,7 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                                 v.projection==Projection.CINEMA && mode==Projection.HALF -> Packing.SBS
                                 else -> v.packing
                             }
-                            set(v.copy(projection=mode,packing=packing,eyes=EyeCorrection(glow=v.eyes.glow,enhance=v.eyes.enhance),zoom=100))
+                            set(v.copy(projection=mode,packing=packing,eyes=EyeCorrection(glow=v.eyes.glow,enhance=v.eyes.enhance,interp=v.eyes.interp),zoom=100))
                         }
                     }
                     SourceChoice("完成") { menu="" }
@@ -547,6 +550,11 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                     listOf("关闭" to 0,"CAS 锐化" to 1,"SGSR 超分" to 2,"Anime4K" to 3).forEach { (label,mode) ->
                         SourceChoice(label,v.eyes.enhance==mode) { set(v.copy(eyes=v.eyes.copy(enhance=mode))) }
                     }
+                }
+                Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text("补帧",color=GlassInk)
+                    SourceChoice("关闭",!v.eyes.interp) { set(v.copy(eyes=v.eyes.copy(interp=false))) }
+                    SourceChoice("MEMC 2×",v.eyes.interp) { set(v.copy(eyes=v.eyes.copy(interp=true))) }
                 }
             } else if(menu=="comfort" || menu=="align" || menu=="more") {
                 ViewingComfort(v,set,center,menu) { menu=it }

@@ -23,7 +23,8 @@ internal data class EyeCorrection(
     val sharp:Boolean=false,
     val flat:Boolean=false,
     val swap:Boolean=false,
-    val enhance:Int=0
+    val enhance:Int=0,
+    val interp:Boolean=false
 )
 
 internal data class ViewSpec(

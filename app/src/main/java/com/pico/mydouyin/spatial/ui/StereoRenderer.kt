@@ -61,6 +61,157 @@ internal class StereoRenderer(
     private var model: DepthModel? = null
 
     private var correction=EyeCorrection()
+    // Lazy OpenGL ES MEMC 2x frame interpolation state (zero overhead when disabled).
+    private var interpProgram = 0
+    private var interpFbo = 0
+    private val interpTex = IntArray(2)
+    private var interpW = 0
+    private var interpH = 0
+    private var interpIdx = 0
+    private var interpFrames = 0
+    private var interpPrevTime = 0L
+    private var interpIntervalMs = 33.3f
+    private var interpPending: Runnable? = null
+
+    private fun releaseInterp() {
+        interpPending?.let { gl.removeCallbacks(it) }
+        interpPending = null
+        if (interpFbo != 0) { glDeleteFramebuffers(1, intArrayOf(interpFbo), 0); interpFbo = 0 }
+        if (interpTex[0] != 0) { glDeleteTextures(2, interpTex, 0); interpTex[0] = 0; interpTex[1] = 0 }
+        if (interpProgram != 0) { glDeleteProgram(interpProgram); interpProgram = 0 }
+        interpW = 0; interpH = 0; interpFrames = 0; interpPrevTime = 0L
+    }
+
+    private fun ensureInterp() {
+        val targetW = outputWidth.coerceAtMost(1920).coerceAtLeast(64)
+        val targetH = (cinema?.height ?: outputHeight).coerceAtMost(1080).coerceAtLeast(64)
+        if (interpProgram != 0 && interpW == targetW && interpH == targetH) return
+        releaseInterp()
+        interpW = targetW
+        interpH = targetH
+        val p = glCreateProgram()
+        fun compile(type: Int, src: String) {
+            val s = glCreateShader(type)
+            glShaderSource(s, src)
+            glCompileShader(s)
+            val st = IntArray(1)
+            glGetShaderiv(s, GL_COMPILE_STATUS, st, 0)
+            check(st[0] == 1) { glGetShaderInfoLog(s) }
+            glAttachShader(p, s)
+            glDeleteShader(s)
+        }
+        compile(GL_VERTEX_SHADER, """
+            attribute vec2 position;
+            varying highp vec2 uv;
+            void main(){ uv=position*0.5+0.5; gl_Position=vec4(position,0.,1.); }
+        """)
+        compile(GL_FRAGMENT_SHADER, """
+            precision highp float;
+            varying vec2 uv;
+            uniform sampler2D prevTex;
+            uniform sampler2D currTex;
+            uniform vec2 texel;
+            uniform float t;
+            float luma(vec3 c){ return dot(c,vec3(.2126,.7152,.0722)); }
+            float patchErr(vec2 p, vec2 mv){
+                vec3 a0=texture2D(prevTex,clamp(p-mv,0.,1.)).rgb;
+                vec3 b0=texture2D(currTex,clamp(p+mv,0.,1.)).rgb;
+                vec3 a1=texture2D(prevTex,clamp(p-mv+vec2(texel.x*2.,0.),0.,1.)).rgb;
+                vec3 b1=texture2D(currTex,clamp(p+mv+vec2(texel.x*2.,0.),0.,1.)).rgb;
+                vec3 a2=texture2D(prevTex,clamp(p-mv+vec2(0.,texel.y*2.),0.,1.)).rgb;
+                vec3 b2=texture2D(currTex,clamp(p+mv+vec2(0.,texel.y*2.),0.,1.)).rgb;
+                return abs(luma(a0)-luma(b0))+abs(luma(a1)-luma(b1))+abs(luma(a2)-luma(b2));
+            }
+            void main(){
+                vec3 c0=texture2D(prevTex,uv).rgb;
+                vec3 c1=texture2D(currTex,uv).rgb;
+                float staticDiff=abs(luma(c0)-luma(c1));
+                // Fast exit for stationary regions or hard scene cuts.
+                if(staticDiff<.012){ gl_FragColor=vec4(mix(c0,c1,t),1.); return; }
+                if(staticDiff>.42){ gl_FragColor=vec4(c1,1.); return; }
+                vec2 step1=texel*6.;
+                vec2 bestMv=vec2(0.);
+                float bestErr=patchErr(uv,bestMv);
+                for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){
+                    if(i==0 && j==0) continue;
+                    vec2 mv=vec2(float(i),float(j))*step1;
+                    float e=patchErr(uv,mv);
+                    if(e<bestErr){ bestErr=e; bestMv=mv; }
+                }
+                // Local refinement around best coarse motion vector.
+                vec2 step2=texel*2.5;
+                vec2 baseMv=bestMv;
+                for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){
+                    if(i==0 && j==0) continue;
+                    vec2 mv=baseMv+vec2(float(i),float(j))*step2;
+                    float e=patchErr(uv,mv);
+                    if(e<bestErr){ bestErr=e; bestMv=mv; }
+                }
+                vec3 warpedPrev=texture2D(prevTex,clamp(uv-bestMv*(2.*t),0.,1.)).rgb;
+                vec3 warpedCurr=texture2D(currTex,clamp(uv+bestMv*(2.*(1.-t)),0.,1.)).rgb;
+                vec3 mc=mix(warpedPrev,warpedCurr,t);
+                // Blend back cleanly when motion residual is high (occlusion/uncertainty).
+                float conf=1.-smoothstep(.08,.36,bestErr/3.);
+                vec3 outRgb=mix(mix(c0,c1,t),mc,conf);
+                gl_FragColor=vec4(outRgb,1.);
+            }
+        """)
+        glLinkProgram(p)
+        val st = IntArray(1)
+        glGetProgramiv(p, GL_LINK_STATUS, st, 0)
+        check(st[0] == 1) { glGetProgramInfoLog(p) }
+        interpProgram = p
+        glGenTextures(2, interpTex, 0)
+        for (i in 0..1) {
+            glActiveTexture(GL_TEXTURE3 + i)
+            glBindTexture(GL_TEXTURE_2D, interpTex[i])
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, interpW, interpH, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
+        }
+        glActiveTexture(GL_TEXTURE0)
+        val fb = IntArray(1)
+        glGenFramebuffers(1, fb, 0)
+        interpFbo = fb[0]
+        glUseProgram(interpProgram)
+        val pos = glGetAttribLocation(interpProgram, "position")
+        glEnableVertexAttribArray(pos)
+        glVertexAttribPointer(pos, 2, GL_FLOAT, false, 0, vertices)
+        glUseProgram(program)
+        val mainPos = glGetAttribLocation(program, "position")
+        glEnableVertexAttribArray(mainPos)
+        glVertexAttribPointer(mainPos, 2, GL_FLOAT, false, 0, vertices)
+    }
+
+    private fun renderInterpMidpoint(scheduledId: Long) {
+        if (closed || !correction.interp || frameId != scheduledId || interpProgram == 0 || interpFrames < 2) return
+        val prevTex = interpTex[1 - interpIdx]
+        val currTex = interpTex[interpIdx]
+        val movieH = cinema?.height ?: outputHeight
+        glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        glViewport(0, 0, outputWidth, movieH)
+        glUseProgram(interpProgram)
+        val pos = glGetAttribLocation(interpProgram, "position")
+        glEnableVertexAttribArray(pos)
+        glVertexAttribPointer(pos, 2, GL_FLOAT, false, 0, vertices)
+        glActiveTexture(GL_TEXTURE3)
+        glBindTexture(GL_TEXTURE_2D, prevTex)
+        glUniform1i(glGetUniformLocation(interpProgram, "prevTex"), 3)
+        glActiveTexture(GL_TEXTURE4)
+        glBindTexture(GL_TEXTURE_2D, currTex)
+        glUniform1i(glGetUniformLocation(interpProgram, "currTex"), 4)
+        glUniform2f(glGetUniformLocation(interpProgram, "texel"), 1f / interpW, 1f / interpH)
+        glUniform1f(glGetUniformLocation(interpProgram, "t"), 0.5f)
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+        glActiveTexture(GL_TEXTURE0)
+        glUseProgram(program)
+        val mainPos = glGetAttribLocation(program, "position")
+        glEnableVertexAttribArray(mainPos)
+        glVertexAttribPointer(mainPos, 2, GL_FLOAT, false, 0, vertices)
+        check(glGetError() == GL_NO_ERROR && eglSwapBuffers(display, window))
+    }
 
     fun adjust(next:EyeCorrection) {
         gl.post {
@@ -104,6 +255,7 @@ internal class StereoRenderer(
         gl.post {
             worker.execute { model?.close() }
             worker.shutdown()
+            releaseInterp()
             source?.setOnFrameAvailableListener(null)
             decoder?.release()
             source?.release()
@@ -600,6 +752,31 @@ internal class StereoRenderer(
             }
         } else draw(if (packedMode!=0) packedMode else if (hasDepth) 2 else 1,outputWidth,outputHeight)
         check(glGetError() == GL_NO_ERROR && eglSwapBuffers(display,window))
+        if (sample && correction.interp && packedMode != 0) {
+            ensureInterp()
+            if (interpPrevTime > 0L) {
+                val delta = (now - interpPrevTime).toFloat()
+                if (delta in 14f..120f) interpIntervalMs = interpIntervalMs * 0.72f + delta * 0.28f
+            }
+            interpPrevTime = now
+            interpIdx = 1 - interpIdx
+            glBindFramebuffer(GL_FRAMEBUFFER, interpFbo)
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, interpTex[interpIdx], 0)
+            glViewport(0, 0, interpW, interpH)
+            glUseProgram(program)
+            glUniform1i(glGetUniformLocation(program, "mode"), 11)
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+            glBindFramebuffer(GL_FRAMEBUFFER, 0)
+            interpFrames++
+            interpPending?.let { gl.removeCallbacks(it) }
+            if (interpFrames >= 2 && interpIntervalMs in 26f..85f) {
+                val scheduledId = frameId
+                val r = Runnable { guarded { renderInterpMidpoint(scheduledId) } }
+                interpPending = r
+                val delayMs = (interpIntervalMs * 0.5f).toLong().coerceIn(13L, 40L)
+                gl.postDelayed(r, delayMs)
+            }
+        }
         if(sample && frameId==1L && onPresented!=null) main.post { if(!closed) onPresented.invoke() }
     }
 }

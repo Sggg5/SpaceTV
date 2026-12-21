@@ -165,6 +165,46 @@ class CinemaGlowTest {
             }
         }
     }
+
+    @Test fun memcInterpolationCompilesAndRenders() {
+        val assets=InstrumentationRegistry.getInstrumentation().targetContext.assets
+        val frame=CinemaFrame.fit(512,384,4f/3)
+        val reader=ImageReader.newInstance(512,frame.totalHeight,PixelFormat.RGBA_8888,4)
+        val started=CountDownLatch(1)
+        val ended=CountDownLatch(1)
+        var input:Surface?=null
+        val renderer=StereoRenderer(assets,reader.surface,{ input=it; started.countDown() },
+            { started.countDown() },8,frame,{VideoColor.SDR})
+        try {
+            renderer.adjust(EyeCorrection(glow=.85f,enhance=2,interp=true))
+            renderer.start()
+            check(started.await(8,TimeUnit.SECONDS))
+            val surface=checkNotNull(input)
+            // Submit two frames spaced 36ms apart (~28fps) to trigger midpoint MEMC synthesis.
+            val p=android.graphics.Paint().apply { color=android.graphics.Color.rgb(240,240,240) }
+            val c1=surface.lockCanvas(null)
+            c1.drawColor(android.graphics.Color.rgb(20,20,20))
+            c1.drawRect(120f,150f,200f,230f,p)
+            surface.unlockCanvasAndPost(c1)
+            Thread.sleep(36)
+            val c2=surface.lockCanvas(null)
+            c2.drawColor(android.graphics.Color.rgb(20,20,20))
+            c2.drawRect(140f,150f,220f,230f,p)
+            surface.unlockCanvasAndPost(c2)
+            Thread.sleep(100)
+            var got=false
+            for(i in 1..40) {
+                val img=reader.acquireLatestImage()
+                if(img!=null) { img.close(); got=true; break }
+                Thread.sleep(20)
+            }
+            check(got) { "Expected MEMC frames to render without GL error" }
+        } finally {
+            renderer.close { ended.countDown() }
+            ended.await(4,TimeUnit.SECONDS)
+            reader.close()
+        }
+    }
 }
 
 
