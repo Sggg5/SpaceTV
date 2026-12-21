@@ -6,7 +6,7 @@ import com.pico.spatial.core.math.Vector3
 import kotlin.math.*
 
 // One decoded frame, one display surface. A small square above the full-resolution
-// movie contains the blurred surround. The eight outer quads only sample that square.
+// movie contains the radiating surround glow. A seamless 360° dome wraps behind the movie.
 internal const val LIGHT_SIZE=384
 internal const val VIDEO_GUARD=4
 internal data class CinemaFrame(val width:Int,val height:Int,val aspect:Float) {
@@ -31,52 +31,53 @@ internal fun cinemaModel(v:ViewSpec,f:CinemaFrame):MeshModel {
     val s=sin(angle)
     val distance=cinemaDistance
     val half=cinemaHalfSize(v.zoom)
-    val xx=floatArrayOf(-4f,-f.x,f.x,4f)
-    val yy=floatArrayOf(-4f,-f.y,f.y,4f)
-    for(row in 0..2) for(col in 0..2) {
-        val center=row==1 && col==1
-        val base=points.size
-        for(j in 0..1) for(i in 0..1) {
-            val x=xx[col+i]
-            val y=yy[row+j]
-            points.add(Vector3(x*half*c+distance*s,y*half,x*half*s-distance*c))
-            normals.add(Vector3(-s,0f,c))
-            val u=if(center) (.5f+i*(f.width-1))/f.width else (.5f+(x/8f+.5f)*(LIGHT_SIZE-1))/f.width
-            val t=if(center) (.5f+j*(f.height-1))/f.totalHeight
-                else (f.height+VIDEO_GUARD+.5f+(y/8f+.5f)*(LIGHT_SIZE-1))/f.totalHeight
+    // 1) Seamless 360° spherical ambient glow dome behind the movie screen
+    //    (replaces the old flat square + 4 box walls so there are zero 180° corners or seams).
+    val domeR=max(distance+2.6f,8.5f)
+    val cols=64
+    val rows=32
+    val domeStart=points.size
+    for(j in 0..rows) {
+        val phi=j*PI.toFloat()/rows // 0 (bottom) .. PI (top)
+        val sy=-cos(phi)
+        val ring=sin(phi)
+        for(i in 0..cols) {
+            val theta=i*2f*PI.toFloat()/cols // 0..2PI around viewer
+            val dx=ring*sin(theta)
+            val dy=sy
+            val dz=-ring*cos(theta)
+            // Rotate with screen yaw so the glow stays locked to the screen direction.
+            val rx=dx*c-dz*s
+            val rz=dx*s+dz*c
+            points.add(Vector3(rx*domeR,dy*domeR,rz*domeR))
+            normals.add(Vector3(-rx,-dy,-rz))
+            val lenXY=hypot(dx,dy)
+            val viewAngle=acos((-dz).coerceIn(-1f,1f))
+            val frac=(viewAngle/PI.toFloat()).coerceIn(0f,1f)
+            val rad=frac*0.5f
+            val ax=if(lenXY>1e-5f) (0.5f+dx/lenXY*rad).coerceIn(0f,1f) else 0.5f
+            val ay=if(lenXY>1e-5f) (0.5f+dy/lenXY*rad).coerceIn(0f,1f) else 0.5f
+            val u=(.5f+ax*(LIGHT_SIZE-1))/f.width
+            val t=(f.height+VIDEO_GUARD+.5f+ay*(LIGHT_SIZE-1))/f.totalHeight
             textures.add(Vector2(u,t))
         }
-        indices.addAll(listOf(base,base+1,base+2,base+2,base+1,base+3))
     }
-    // Close the volume behind the screen. The atlas perimeter converges to
-    // one colour, so every added face samples the same texel without seams.
-    val extent=4f*half
-    val back=24f
-    val border=Vector2(.5f/f.width,(f.height+VIDEO_GUARD+.5f)/f.totalHeight)
-    fun wall(a:Int,b:Int,normal:Vector3) {
-        val base=points.size
-        for(z in listOf(-distance,back)) for(i in listOf(a,b)) {
-            val x=if(i==0 || i==3) -extent else extent
-            val y=if(i<2) -extent else extent
-            points.add(Vector3(x*c-z*s,y,x*s+z*c))
-            normals.add(normal)
-            textures.add(border)
-        }
-        indices.addAll(listOf(base,base+2,base+1,base+2,base+3,base+1))
+    for(j in 0 until rows) for(i in 0 until cols) {
+        val a=domeStart+j*(cols+1)+i
+        val b=a+cols+1
+        indices.addAll(listOf(a,b,a+1,a+1,b,b+1))
     }
-    wall(0,1,Vector3(0f,1f,0f))
-    wall(1,2,Vector3(-c,0f,-s))
-    wall(2,3,Vector3(0f,-1f,0f))
-    wall(3,0,Vector3(c,0f,s))
-    val start=points.size
-    for(y in listOf(-extent,extent)) for(x in listOf(-extent,extent)) {
-        points.add(Vector3(x*c-back*s,y,x*s+back*c))
-        normals.add(Vector3(s,0f,-c))
-        textures.add(border)
+    // 2) Crisp flat movie screen quad in front of the dome.
+    val base=points.size
+    for(j in 0..1) for(i in 0..1) {
+        val x=if(i==0) -f.x else f.x
+        val y=if(j==0) -f.y else f.y
+        points.add(Vector3(x*half*c+distance*s,y*half,x*half*s-distance*c))
+        normals.add(Vector3(-s,0f,c))
+        val u=(.5f+i*(f.width-1))/f.width
+        val t=(.5f+j*(f.height-1))/f.totalHeight
+        textures.add(Vector2(u,t))
     }
-    indices.addAll(listOf(start,start+2,start+1,start+2,start+3,start+1))
+    indices.addAll(listOf(base,base+1,base+2,base+2,base+1,base+3))
     return MeshModel(positions=points,triangleIndices=indices,normals=normals,uv0=textures)
 }
-
-
-
