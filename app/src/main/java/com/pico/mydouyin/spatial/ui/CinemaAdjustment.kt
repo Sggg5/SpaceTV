@@ -33,7 +33,7 @@ internal fun CinemaAdjustment(p:CinemaPlacement,place:(CinemaPlacement)->Unit,ce
     val update by rememberUpdatedState(place)
     val recenter by rememberUpdatedState(center)
     val input=remember { AtomicReference<Input?>() }
-    fun resetDirection() { update(latest.copy(yaw=0,pitch=0)); recenter() }
+    fun resetDirection() { update(latest.copy(yaw=0,pitch=0,roll=0,swayCm=0)); recenter() }
     DisposableEffect(Unit) {
         val provider=runCatching { ControllerTrackingProvider() }.getOrNull()
         val listener=ControllerTrackingProvider.ControllerActionListener { a ->
@@ -62,7 +62,7 @@ internal fun CinemaAdjustment(p:CinemaPlacement,place:(CinemaPlacement)->Unit,ce
             held=sample.recenter
         }
     }
-    Text("按住扳机晃动手柄可拖视角（上下左右）；右摇杆上下缩放/左右转向，左摇杆前后移动/左右平移，按摇杆回正。",color=GlassInk)
+    Text("按住扳机晃动/扭转手柄可拖视角与倾斜；右摇杆上下缩放/左右转向，左摇杆前后移动/左右平移，按摇杆回正。",color=GlassInk)
     Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
         SourceChoice("拉近") { place(p.copy(decimeters=p.decimeters-5)) }
         Text("${p.distance} 米",color=GlassInk)
@@ -70,6 +70,9 @@ internal fun CinemaAdjustment(p:CinemaPlacement,place:(CinemaPlacement)->Unit,ce
         SourceChoice("缩小") { place(p.copy(zoom=p.zoom-5)) }
         Text("${p.zoom}%",color=GlassInk)
         SourceChoice("放大") { place(p.copy(zoom=p.zoom+5)) }
+        SourceChoice("左倾") { place(p.copy(roll=p.roll+5)) }
+        Text("${p.roll}°",color=GlassInk)
+        SourceChoice("右倾") { place(p.copy(roll=p.roll-5)) }
     }
     Row(horizontalArrangement=Arrangement.spacedBy(7.dp)) {
         SourceChoice("左移") { place(p.copy(yaw=p.yaw-5)) }
@@ -102,22 +105,28 @@ private fun wrapDeltaDeg(delta:Float):Float {
     return d
 }
 
-// Forward direction (-Z) rotated by quaternion -> (yawDeg, pitchDeg).
-private fun controllerAngles(q:com.pico.spatial.core.math.Quat):Pair<Float,Float> {
+private data class ControllerEuler(val yaw:Float,val pitch:Float,val roll:Float)
+
+// Forward direction (-Z) and right/up axes rotated by quaternion -> (yawDeg, pitchDeg, rollDeg).
+private fun controllerAngles(q:com.pico.spatial.core.math.Quat):ControllerEuler {
     val x=q.x; val y=q.y; val z=q.z; val w=q.w
     val fx=-2f*(x*z+w*y)
     val fy=-2f*(y*z-w*x)
     val fz=-(1f-2f*(x*x+y*y))
-    val yaw=kotlin.math.atan2(-fx,-fz)*(180f/kotlin.math.PI.toFloat())
-    val pitch=kotlin.math.asin(fy.coerceIn(-1f,1f))*(180f/kotlin.math.PI.toFloat())
-    return yaw to pitch
+    val ry=2f*(x*y+w*z)
+    val uy=1f-2f*(x*x+z*z)
+    val k=180f/kotlin.math.PI.toFloat()
+    val yaw=kotlin.math.atan2(-fx,-fz)*k
+    val pitch=kotlin.math.asin(fy.coerceIn(-1f,1f))*k
+    val roll=kotlin.math.atan2(ry,uy)*k
+    return ControllerEuler(yaw,pitch,roll)
 }
 
 @Composable
 internal fun CinemaShortcut(
     p:CinemaPlacement,
     place:(CinemaPlacement)->Unit,
-    onLive:(yaw:Float,pitch:Float,zoom:Float,dist:Float,sway:Float)->Unit,
+    onLive:(yaw:Float,pitch:Float,roll:Float,zoom:Float,dist:Float,sway:Float)->Unit,
     center:()->Unit
 ) {
     val latest by rememberUpdatedState(p)
@@ -149,10 +158,10 @@ internal fun CinemaShortcut(
         var lastNanos=0L
         var active=false
         var clickHeld=false
-        var prevAngles:Pair<Float,Float>?=null
+        var prevAngles:ControllerEuler?=null
         var dragRight=true
-        var curYaw=0f; var curPitch=0f; var curZoom=100f; var curDist=75f; var curSway=0f
-        var tgtYaw=0f; var tgtPitch=0f; var tgtZoom=100f; var tgtDist=75f; var tgtSway=0f
+        var curYaw=0f; var curPitch=0f; var curRoll=0f; var curZoom=100f; var curDist=75f; var curSway=0f
+        var tgtYaw=0f; var tgtPitch=0f; var tgtRoll=0f; var tgtZoom=100f; var tgtDist=75f; var tgtSway=0f
         while(true) {
             val now=withFrameNanos { it }
             val dt=if(lastNanos==0L) 0f else ((now-lastNanos)/1e9f).coerceIn(0f,.05f)
@@ -161,7 +170,7 @@ internal fun CinemaShortcut(
             if(sample==null || SystemClock.elapsedRealtime()-sample.time>200) {
                 if(active) {
                     val committed=CinemaPlacement(
-                        tgtDist.toInt(),tgtZoom.toInt(),tgtYaw.toInt(),tgtPitch.toInt(),tgtSway.toInt()
+                        tgtDist.toInt(),tgtZoom.toInt(),tgtYaw.toInt(),tgtPitch.toInt(),tgtSway.toInt(),tgtRoll.toInt()
                     ).bounded()
                     update(committed)
                     active=false
@@ -175,6 +184,7 @@ internal fun CinemaShortcut(
                 val base=latest
                 curYaw=base.yaw.toFloat(); tgtYaw=curYaw
                 curPitch=base.pitch.toFloat(); tgtPitch=curPitch
+                curRoll=base.roll.toFloat(); tgtRoll=curRoll
                 curZoom=base.zoom.toFloat(); tgtZoom=curZoom
                 curDist=base.decimeters.toFloat(); tgtDist=curDist
                 curSway=base.swayCm.toFloat(); tgtSway=curSway
@@ -187,26 +197,28 @@ internal fun CinemaShortcut(
             }
             if(sample.recenter) {
                 if(!clickHeld) {
-                    tgtYaw=0f; tgtPitch=0f; tgtSway=0f
-                    curYaw=0f; curPitch=0f; curSway=0f
-                    update(latest.copy(yaw=0,pitch=0,swayCm=0))
+                    tgtYaw=0f; tgtPitch=0f; tgtRoll=0f; tgtSway=0f
+                    curYaw=0f; curPitch=0f; curRoll=0f; curSway=0f
+                    update(latest.copy(yaw=0,pitch=0,roll=0,swayCm=0))
                     recenter()
                 }
                 clickHeld=true
                 continue
             }
             clickHeld=false
-            // 1) Grab-and-drag by waving/rotating the controller while holding the index trigger.
+            // 1) Grab-and-drag + wrist roll twist while holding the index trigger.
             val nowAngles=runCatching {
                 val data=provider?.latestData
                 val pose=if(dragRight) data?.right else data?.left
                 pose?.rotation?.let { controllerAngles(it) }
             }.getOrNull()
             if(nowAngles!=null && prevAngles!=null) {
-                val dyaw=wrapDeltaDeg(nowAngles.first-prevAngles.first)
-                val dpitch=nowAngles.second-prevAngles.second
+                val dyaw=wrapDeltaDeg(nowAngles.yaw-prevAngles.yaw)
+                val dpitch=nowAngles.pitch-prevAngles.pitch
+                val droll=wrapDeltaDeg(nowAngles.roll-prevAngles.roll)
                 tgtYaw=(tgtYaw-dyaw*1.45f).coerceIn(-90f,90f)
                 tgtPitch=(tgtPitch+dpitch*1.45f).coerceIn(-65f,75f)
+                tgtRoll=(tgtRoll+droll*1.15f).coerceIn(-45f,45f)
             }
             prevAngles=nowAngles
             // 2) Smooth frame-rate-independent thumbstick adjustments while holding trigger.
@@ -222,12 +234,13 @@ internal fun CinemaShortcut(
                 val alpha=1f-kotlin.math.exp(-20f*dt)
                 curYaw+=(tgtYaw-curYaw)*alpha
                 curPitch+=(tgtPitch-curPitch)*alpha
+                curRoll+=(tgtRoll-curRoll)*alpha
                 curZoom+=(tgtZoom-curZoom)*alpha
                 curDist+=(tgtDist-curDist)*alpha
                 curSway+=(tgtSway-curSway)*alpha
                 // True sub-degree floating-point transform update on every VSync — ZERO
                 // integer stepping and ZERO Compose recomposition while dragging!
-                live(curYaw,curPitch,curZoom/100f,curDist/10f,curSway/100f)
+                live(curYaw,curPitch,curRoll,curZoom/100f,curDist/10f,curSway/100f)
             }
         }
     }
@@ -271,7 +284,7 @@ internal fun ImmersiveShortcut(
         var lastNanos=0L
         var active=false
         var clickHeld=false
-        var prevAngles:Pair<Float,Float>?=null
+        var prevAngles:ControllerEuler?=null
         var dragRight=true
         var cur=ImmersivePose()
         var tgt=ImmersivePose()
@@ -318,8 +331,8 @@ internal fun ImmersiveShortcut(
                 p?.rotation?.let { controllerAngles(it) }
             }.getOrNull()
             if(nowAngles!=null && prevAngles!=null) {
-                val dyaw=wrapDeltaDeg(nowAngles.first-prevAngles.first)
-                val dpitch=nowAngles.second-prevAngles.second
+                val dyaw=wrapDeltaDeg(nowAngles.yaw-prevAngles.yaw)
+                val dpitch=nowAngles.pitch-prevAngles.pitch
                 tgt=tgt.copy(yaw=tgt.yaw-dyaw*1.45f,pitch=tgt.pitch+dpitch*1.45f).bounded(is360)
             }
             prevAngles=nowAngles

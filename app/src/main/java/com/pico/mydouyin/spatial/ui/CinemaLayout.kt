@@ -23,18 +23,27 @@ internal fun cinemaWing(x: Float, y: Float, zoom: Int, yaw: Int, side: Int, rati
     return CinemaWing(yaw * PI.toFloat() / 180f + side * offset, radius, 2f * radius * halfWidth)
 }
 
-internal data class CinemaPlacement(val decimeters:Int=75,val zoom:Int=100,val yaw:Int=0,val pitch:Int=0,val swayCm:Int=0) {
+internal fun cinemaQuaternion(yawDeg:Float,pitchDeg:Float,rollDeg:Float=0f):FloatArray {
+    val y=yawDeg*PI.toFloat()/360f
+    val p=pitchDeg*PI.toFloat()/360f
+    val r=rollDeg*PI.toFloat()/360f
+    val ax=cos(y)*sin(p)
+    val ay=-sin(y)*cos(p)
+    val az=sin(y)*sin(p)
+    val aw=cos(y)*cos(p)
+    val sr=sin(r)
+    val cr=cos(r)
+    return floatArrayOf(ax*cr+ay*sr,ay*cr-ax*sr,az*cr+aw*sr,aw*cr-az*sr)
+}
+
+internal data class CinemaPlacement(val decimeters:Int=75,val zoom:Int=100,val yaw:Int=0,val pitch:Int=0,val swayCm:Int=0,val roll:Int=0) {
     val distance get()=decimeters/10f
     val sway get()=swayCm/100f
     val halfAngleTangent get()=cinemaHalfSize(zoom)/distance
     fun bounded()=CinemaPlacement(decimeters.coerceIn(40,120),zoom.coerceIn(50,160),
-        yaw.coerceIn(-90,90),pitch.coerceIn(-60,75),swayCm.coerceIn(-150,150))
-    // Yaw about world up, followed by pitch about the rotated right axis.
-    fun rotation():FloatArray {
-        val y=yaw*PI.toFloat()/360f
-        val p=pitch*PI.toFloat()/360f
-        return floatArrayOf(cos(y)*sin(p),-sin(y)*cos(p),sin(y)*sin(p),cos(y)*cos(p))
-    }
+        yaw.coerceIn(-90,90),pitch.coerceIn(-60,75),swayCm.coerceIn(-150,150),roll.coerceIn(-45,45))
+    // Yaw about world up, pitch about rotated right axis, then roll about local forward axis.
+    fun rotation():FloatArray=cinemaQuaternion(yaw.toFloat(),pitch.toFloat(),roll.toFloat())
 }
 
 internal data class ImmersivePose(

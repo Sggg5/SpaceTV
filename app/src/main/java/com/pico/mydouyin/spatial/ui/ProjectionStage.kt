@@ -248,11 +248,10 @@ internal fun ProjectionScreen() {
         }
     }
     LaunchedEffect(controlPanel,hudVisible) { controlPanel?.enabled=hudVisible }
-    if(frame!=null) CinemaShortcut(placement,::place,{ yawF,pitchF,zoomF,distF,swayF ->
+    if(frame!=null) CinemaShortcut(placement,::place,{ yawF,pitchF,rollF,zoomF,distF,swayF ->
         if(!initialized) return@CinemaShortcut
-        val y=yawF*PI.toFloat()/360f
-        val pt=pitchF*PI.toFloat()/360f
-        entityPose(rig).quaternion=Quat(cos(y)*sin(pt),-sin(y)*cos(pt),sin(y)*sin(pt),cos(y)*cos(pt))
+        val q=cinemaQuaternion(yawF,pitchF,rollF)
+        entityPose(rig).quaternion=Quat(q[0],q[1],q[2],q[3])
         entityPose(video).apply {
             scaleVector=Vector3(zoomF,zoomF,1f)
             position=Vector3(swayF,0f,cinemaDistance-distF)
@@ -358,7 +357,7 @@ internal fun ProjectionScreen() {
                         view=if(!manualPacking && detected!=null) it.copy(packing=detected) else it
                         cinemaEntry=it.projection==Projection.CINEMA
                     },{
-                        if(frame!=null) place(placement.copy(yaw=0,pitch=0,swayCm=0))
+                        if(frame!=null) place(placement.copy(yaw=0,pitch=0,roll=0,swayCm=0))
                         else immersivePose=ImmersivePose()
                         centered++
                     },exit,hudVisible,{hudVisible=it})
