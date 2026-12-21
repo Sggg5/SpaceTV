@@ -725,11 +725,8 @@ object SpatialAppStore {
     }
 
     private fun handlePlaybackEnded() {
-        if(playCloudEpisode(false,automatic=true)!=null) return
-        if(currentCard?.smbVideo()!=null) {
-            playSmbEpisode(false)
-            return
-        }
+        if (playCloudEpisode(false, automatic = true) == true) return
+        if (playSmbEpisode(false) == true) return
         playNextInQueue()
     }
 
