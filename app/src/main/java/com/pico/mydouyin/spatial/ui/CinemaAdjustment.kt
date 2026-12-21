@@ -117,7 +117,7 @@ private fun controllerAngles(q:com.pico.spatial.core.math.Quat):Pair<Float,Float
 internal fun CinemaShortcut(
     p:CinemaPlacement,
     place:(CinemaPlacement)->Unit,
-    onLive:(CinemaPlacement)->Unit,
+    onLive:(yaw:Float,pitch:Float,zoom:Float,dist:Float,sway:Float)->Unit,
     center:()->Unit
 ) {
     val latest by rememberUpdatedState(p)
@@ -153,7 +153,6 @@ internal fun CinemaShortcut(
         var dragRight=true
         var curYaw=0f; var curPitch=0f; var curZoom=100f; var curDist=75f; var curSway=0f
         var tgtYaw=0f; var tgtPitch=0f; var tgtZoom=100f; var tgtDist=75f; var tgtSway=0f
-        var lastCommit=0L
         while(true) {
             val now=withFrameNanos { it }
             val dt=if(lastNanos==0L) 0f else ((now-lastNanos)/1e9f).coerceIn(0f,.05f)
@@ -206,8 +205,8 @@ internal fun CinemaShortcut(
             if(nowAngles!=null && prevAngles!=null) {
                 val dyaw=wrapDeltaDeg(nowAngles.first-prevAngles.first)
                 val dpitch=nowAngles.second-prevAngles.second
-                tgtYaw=(tgtYaw-dyaw*1.15f).coerceIn(-90f,90f)
-                tgtPitch=(tgtPitch+dpitch*1.15f).coerceIn(-60f,75f)
+                tgtYaw=(tgtYaw-dyaw*1.45f).coerceIn(-90f,90f)
+                tgtPitch=(tgtPitch+dpitch*1.45f).coerceIn(-65f,75f)
             }
             prevAngles=nowAngles
             // 2) Smooth frame-rate-independent thumbstick adjustments while holding trigger.
@@ -216,25 +215,19 @@ internal fun CinemaShortcut(
             val rx=deadzone(sample.rx)
             val ry=deadzone(sample.ry)
             if(dt>0f) {
-                tgtYaw=(tgtYaw-rx*65f*dt).coerceIn(-90f,90f)
-                tgtZoom=(tgtZoom+ry*60f*dt).coerceIn(50f,160f)
-                tgtDist=(tgtDist-ly*42f*dt).coerceIn(40f,120f)
-                tgtSway=(tgtSway+lx*95f*dt).coerceIn(-150f,150f)
-                val alpha=1f-kotlin.math.exp(-16f*dt)
+                tgtYaw=(tgtYaw-rx*80f*dt).coerceIn(-90f,90f)
+                tgtZoom=(tgtZoom+ry*65f*dt).coerceIn(50f,160f)
+                tgtDist=(tgtDist-ly*45f*dt).coerceIn(40f,120f)
+                tgtSway=(tgtSway+lx*105f*dt).coerceIn(-150f,150f)
+                val alpha=1f-kotlin.math.exp(-20f*dt)
                 curYaw+=(tgtYaw-curYaw)*alpha
                 curPitch+=(tgtPitch-curPitch)*alpha
                 curZoom+=(tgtZoom-curZoom)*alpha
                 curDist+=(tgtDist-curDist)*alpha
                 curSway+=(tgtSway-curSway)*alpha
-                val framePlacement=CinemaPlacement(
-                    curDist.toInt(),curZoom.toInt(),curYaw.toInt(),curPitch.toInt(),curSway.toInt()
-                ).bounded()
-                // Update ECS transforms directly every VSync frame with zero Compose recomposition.
-                live(framePlacement)
-                if(now-lastCommit>250_000_000L) {
-                    lastCommit=now
-                    update(framePlacement)
-                }
+                // True sub-degree floating-point transform update on every VSync — ZERO
+                // integer stepping and ZERO Compose recomposition while dragging!
+                live(curYaw,curPitch,curZoom/100f,curDist/10f,curSway/100f)
             }
         }
     }
@@ -282,7 +275,6 @@ internal fun ImmersiveShortcut(
         var dragRight=true
         var cur=ImmersivePose()
         var tgt=ImmersivePose()
-        var lastCommit=0L
         while(true) {
             val now=withFrameNanos { it }
             val dt=if(lastNanos==0L) 0f else ((now-lastNanos)/1e9f).coerceIn(0f,.05f)
@@ -328,7 +320,7 @@ internal fun ImmersiveShortcut(
             if(nowAngles!=null && prevAngles!=null) {
                 val dyaw=wrapDeltaDeg(nowAngles.first-prevAngles.first)
                 val dpitch=nowAngles.second-prevAngles.second
-                tgt=tgt.copy(yaw=tgt.yaw-dyaw*1.15f,pitch=tgt.pitch+dpitch*1.15f).bounded(is360)
+                tgt=tgt.copy(yaw=tgt.yaw-dyaw*1.45f,pitch=tgt.pitch+dpitch*1.45f).bounded(is360)
             }
             prevAngles=nowAngles
             // 2) Smooth frame-rate-independent thumbstick zoom/pan/move/rotate.
@@ -338,12 +330,12 @@ internal fun ImmersiveShortcut(
             val ry=deadzone(sample.ry)
             if(dt>0f) {
                 tgt=tgt.copy(
-                    yaw=tgt.yaw-rx*65f*dt,
-                    zoom=tgt.zoom+ry*.95f*dt,
-                    swayX=tgt.swayX+lx*3.2f*dt,
-                    moveZ=tgt.moveZ+ly*4.5f*dt
+                    yaw=tgt.yaw-rx*80f*dt,
+                    zoom=tgt.zoom+ry*1.05f*dt,
+                    swayX=tgt.swayX+lx*3.4f*dt,
+                    moveZ=tgt.moveZ+ly*4.8f*dt
                 ).bounded(is360)
-                val alpha=1f-kotlin.math.exp(-16f*dt)
+                val alpha=1f-kotlin.math.exp(-20f*dt)
                 cur=ImmersivePose(
                     yaw=cur.yaw+(tgt.yaw-cur.yaw)*alpha,
                     pitch=cur.pitch+(tgt.pitch-cur.pitch)*alpha,
@@ -351,11 +343,8 @@ internal fun ImmersiveShortcut(
                     moveZ=cur.moveZ+(tgt.moveZ-cur.moveZ)*alpha,
                     zoom=cur.zoom+(tgt.zoom-cur.zoom)*alpha
                 ).bounded(is360)
+                // ZERO Compose recomposition during drag; state commits on trigger release.
                 live(cur)
-                if(now-lastCommit>250_000_000L) {
-                    lastCommit=now
-                    update(cur)
-                }
             }
         }
     }

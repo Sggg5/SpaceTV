@@ -248,7 +248,16 @@ internal fun ProjectionScreen() {
         }
     }
     LaunchedEffect(controlPanel,hudVisible) { controlPanel?.enabled=hudVisible }
-    if(frame!=null) CinemaShortcut(placement,::place,{ applyStageTransform(it,immersivePose) },{ centered++ })
+    if(frame!=null) CinemaShortcut(placement,::place,{ yawF,pitchF,zoomF,distF,swayF ->
+        if(!initialized) return@CinemaShortcut
+        val y=yawF*PI.toFloat()/360f
+        val pt=pitchF*PI.toFloat()/360f
+        entityPose(rig).quaternion=Quat(cos(y)*sin(pt),-sin(y)*cos(pt),sin(y)*sin(pt),cos(y)*cos(pt))
+        entityPose(video).apply {
+            scaleVector=Vector3(zoomF,zoomF,1f)
+            position=Vector3(swayF,0f,cinemaDistance-distF)
+        }
+    },{ centered++ })
     else ImmersiveShortcut(immersivePose,view.projection==Projection.FULL,{ immersivePose=it },{ applyStageTransform(placement,it) },{ centered++ })
     if(!hudVisible) DisposableEffect(Unit) {
         val provider=runCatching { ControllerTrackingProvider() }.getOrNull()
