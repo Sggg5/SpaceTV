@@ -352,8 +352,9 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                     onProjection = { cinema ->
                                         probe.entryHandled=true
                                         convert = false
+                                        val openCinema = cinema && recognized == null
                                         scope.launch {
-                                            val opened = runCatching { ProjectionStage.enter(navigator,cinema) }
+                                            val opened = runCatching { ProjectionStage.enter(navigator,openCinema) }
                                                 .onFailure { android.util.Log.e("Projection","Open failed",it) }
                                             if (opened.getOrDefault(false).not()) {
                                                 android.widget.Toast.makeText(context,"无法进入沉浸模式",android.widget.Toast.LENGTH_SHORT).show()
@@ -835,12 +836,6 @@ private fun PlaybackControls(
                     colors = ButtonDefaults.buttonColors(containerColor = GlassButton, contentColor = GlassInk),
                     size = ButtonDefaults.Small,
                 ) { Text("氛围影院", color = GlassInk) }
-
-                Button(
-                    onClick = { onProjection(false) },
-                    colors = ButtonDefaults.buttonColors(containerColor = GlassButton, contentColor = GlassInk),
-                    size = ButtonDefaults.Small,
-                ) { Text("沉浸播放", color = GlassInk) }
 
                 SourceChoice(if(sourceLayout.paired) sourceLayout.label else "片源格式",sourceLayout.paired,onFormat)
                 if(!sourceLayout.paired) Button(

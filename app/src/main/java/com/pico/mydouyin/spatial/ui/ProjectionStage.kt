@@ -473,7 +473,7 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
             if(menu=="" && v.projection==Projection.CINEMA) {
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     SourceChoice("调屏",true) { menu="screen" }
-                    SourceChoice("光晕") { menu="format" }
+                    SourceChoice("模式 / 光晕") { menu="format" }
                     SourceChoice(if(route==StereoRoute.FLAT) "3D" else "3D 已开启",route!=StereoRoute.FLAT) { menu="3d" }
                     sides.Buttons()
                 }
