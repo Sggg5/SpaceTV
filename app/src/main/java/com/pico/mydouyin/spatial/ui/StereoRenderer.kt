@@ -493,10 +493,14 @@ internal class StereoRenderer(
                 float edgeGlow=mix(glowStyle==2 ? .03 : .14,baseGain,falloff);
                 float farGain=mix(.08,.22,coverage);
                 light*=min(glow,1.15)*mix(edgeGlow,farGain,wallBlend);
+                float lumaPeak=max(light.r,max(light.g,light.b));
+                float lightAlpha=smoothstep(.012,.18,lumaPeak);
                 float alphaRate=glowStyle==1 ? .75 : (glowStyle==2 ? 1.95 : (glowStyle==3 ? .95 : 1.10));
-                float alpha=exp(-alphaRate*d)*(1.-smoothstep(1.35,3.15,d));
-                alpha=mix(alpha*min(glow/.85,1.),max(alpha,.975),coverage);
-                alpha=mix(1.,alpha,smoothstep(0.,.16,d));
+                float distAlpha=exp(-alphaRate*d)*(1.-smoothstep(1.35,3.15,d));
+                // Modulate opacity by actual light brightness so dark/letterboxed video edges
+                // stay transparent over the real room instead of casting a black shadow square.
+                float alpha=distAlpha*min(glow/.85,1.)*lightAlpha;
+                alpha=mix(alpha,max(alpha,.975)*lightAlpha,coverage);
                 return vec4(clamp(light,0.,1.)*alpha,alpha);
             }
             vec4 cinemaEdge(vec2 q,vec3 rgb,bool guardRow){
@@ -508,9 +512,10 @@ internal class StereoRenderer(
                 float feather=max(.068*shortSide,2.*max(pixel.x*screenHalf.x,pixel.y*screenHalf.y));
                 if(sd<=-feather) return vec4(rgb,1.);
                 vec3 outer=surround(q).rgb;
+                float outerPeak=max(outer.r,max(outer.g,outer.b));
                 float t=smoothstep(-feather,0.,sd);
                 float edgeMix=t*t*(3.-2.*t);
-                vec3 blended=mix(rgb,outer,edgeMix);
+                vec3 blended=mix(rgb,outer,edgeMix*smoothstep(.02,.35,outerPeak));
                 // Keep the guard strip opaque for seam protection.
                 float alpha=guardRow ? 1. : (1.-edgeMix);
                 return vec4(blended*alpha,alpha);
