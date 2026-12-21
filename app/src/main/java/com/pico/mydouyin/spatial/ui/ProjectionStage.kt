@@ -168,7 +168,7 @@ internal fun ProjectionScreen() {
     LaunchedEffect(cinemaEntry) { if(!cinemaEntry) sides.conversion=false }
     val convert=sides.conversion
     var nativeFailed by remember(source,convert) { mutableStateOf(false) }
-    val route=stereoRoute(frame!=null && convert && view.packing==Packing.MONO,nativeFailed,engine.videoWidth,engine.videoHeight)
+    val route=stereoRoute(frame!=null && convert && view.packing==Packing.MONO,nativeFailed,width,height)
     val cinemaEyes=if(frame!=null && (route!=StereoRoute.FLAT || view.packing!=Packing.MONO)) 2 else 1
     val displayMode=if(cinemaEyes==2) Packing.SBS.mode else view.packing.mode
     var colorUnavailable by remember(source) { mutableStateOf(false) }
