@@ -126,6 +126,45 @@ class CinemaGlowTest {
             reader.close()
         }
     }
+
+    @Test fun superResolutionModesCompileAndRender() {
+        val assets=InstrumentationRegistry.getInstrumentation().targetContext.assets
+        val frame=CinemaFrame.fit(512,384,4f/3)
+        for(enhanceMode in listOf(1,2,3)) {
+            val reader=ImageReader.newInstance(512,frame.totalHeight,PixelFormat.RGBA_8888,3)
+            val started=CountDownLatch(1)
+            val ended=CountDownLatch(1)
+            var input:Surface?=null
+            val renderer=StereoRenderer(assets,reader.surface,{ input=it; started.countDown() },
+                { started.countDown() },8,frame,{VideoColor.SDR})
+            try {
+                renderer.adjust(EyeCorrection(glow=.85f,enhance=enhanceMode))
+                renderer.start()
+                check(started.await(8,TimeUnit.SECONDS))
+                val surface=checkNotNull(input)
+                val canvas=surface.lockCanvas(null)
+                canvas.drawColor(android.graphics.Color.rgb(40,40,40))
+                val p=android.graphics.Paint().apply { color=android.graphics.Color.rgb(220,220,220) }
+                canvas.drawRect(220f,150f,292f,234f,p)
+                surface.unlockCanvasAndPost(canvas)
+                var image=reader.acquireLatestImage()
+                for(i in 1..100) {
+                    if(image!=null) break
+                    Thread.sleep(30)
+                    image=reader.acquireLatestImage()
+                }
+                checkNotNull(image).use { img ->
+                    val plane=img.planes.first()
+                    val bright=plane.buffer.get(576*plane.rowStride+256*plane.pixelStride).toInt() and 255
+                    check(bright>180) { "enhance=$enhanceMode center should remain bright: $bright" }
+                }
+            } finally {
+                renderer.close { ended.countDown() }
+                ended.await(4,TimeUnit.SECONDS)
+                reader.close()
+            }
+        }
+    }
 }
 
 

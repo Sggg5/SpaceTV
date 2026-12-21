@@ -205,6 +205,7 @@ internal class StereoRenderer(
             uniform vec2 pixel;
             uniform vec2 alignment;
             uniform float sharpen;
+            uniform int enhance;
             uniform int exchange;
             uniform int singleEye;
             uniform int cinemaEye;
@@ -303,6 +304,104 @@ internal class StereoRenderer(
                 vec2 q=clamp(p,lo,hi);
                 return texture2D(video,(transform*vec4(q,0.,1.)).xy);
             }
+            float lumaOf(vec3 c){ return dot(c,vec3(.2126,.7152,.0722)); }
+            // AMD FidelityFX CAS-style 5-tap contrast-adaptive sharpening (anti-ringing).
+            vec3 applyCAS(vec2 p, vec2 lo, vec2 hi, vec3 c){
+                vec2 h=vec2(pixel.x,0.);
+                vec2 v=vec2(0.,pixel.y);
+                vec3 n=readEye(p+v,lo,hi).rgb;
+                vec3 s=readEye(p-v,lo,hi).rgb;
+                vec3 e=readEye(p+h,lo,hi).rgb;
+                vec3 w=readEye(p-h,lo,hi).rgb;
+                vec3 mn=min(c,min(min(n,s),min(e,w)));
+                vec3 mx=max(c,max(max(n,s),max(e,w)));
+                // Stronger where local contrast is moderate; backs off near clipped/flat edges.
+                vec3 amp=sqrt(clamp(min(mn,2.-mx)/max(mx,vec3(1.e-4)),0.,1.));
+                vec3 weight=amp*(-1./mix(8.,5.,.72));
+                vec3 outRgb=(c+(n+s+e+w)*weight)/(1.+4.*weight);
+                return clamp(outRgb,mn,mx);
+            }
+            // Snapdragon GSR 1-inspired single-pass edge-directed upscale + adaptive sharpening.
+            vec3 applySGSR(vec2 p, vec2 lo, vec2 hi, vec3 c){
+                vec2 h=vec2(pixel.x,0.);
+                vec2 v=vec2(0.,pixel.y);
+                vec3 n=readEye(p+v,lo,hi).rgb;
+                vec3 s=readEye(p-v,lo,hi).rgb;
+                vec3 e=readEye(p+h,lo,hi).rgb;
+                vec3 w=readEye(p-h,lo,hi).rgb;
+                vec3 ne=readEye(p+h+v,lo,hi).rgb;
+                vec3 nw=readEye(p-h+v,lo,hi).rgb;
+                vec3 se=readEye(p+h-v,lo,hi).rgb;
+                vec3 sw=readEye(p-h-v,lo,hi).rgb;
+                float lC=lumaOf(c);
+                float lN=lumaOf(n); float lS=lumaOf(s);
+                float lE=lumaOf(e); float lW=lumaOf(w);
+                float stdY=abs(lN-lC)+abs(lS-lC);
+                float stdX=abs(lE-lC)+abs(lW-lC);
+                // Directional edge-aligned blur for soft diagonal reconstruction.
+                float dirBlend=clamp(abs(stdX-stdY)/max(stdX+stdY,1.e-4),0.,1.);
+                vec3 smoothBase=mix(.25*(n+s+e+w),
+                    stdX<stdY ? .5*(e+w) : .5*(n+s), dirBlend);
+                vec3 diag=.25*(ne+nw+se+sw);
+                vec3 lowPass=mix(smoothBase,diag,.25);
+                vec3 mn=min(c,min(min(n,s),min(e,w)));
+                vec3 mx=max(c,max(max(n,s),max(e,w)));
+                float edge=clamp((stdX+stdY)*1.8,0.,1.);
+                // Adaptive boost: crisper on edges, gentle on flat areas to avoid amplifying noise.
+                float gain=mix(.35,1.05,edge);
+                vec3 sharp=c+(c-lowPass)*gain;
+                vec3 clamped=clamp(sharp,mn-vec3(.02),mx+vec3(.02));
+                return clamp(clamped,0.,1.);
+            }
+            // Anime4K-inspired single-pass cel-line refinement & highlight clamping:
+            // tightens blurry dark anime outlines along the gradient without adding noise to flat fills.
+            vec3 applyAnime4K(vec2 p, vec2 lo, vec2 hi, vec3 c){
+                vec2 h=vec2(pixel.x,0.);
+                vec2 v=vec2(0.,pixel.y);
+                vec3 n=readEye(p+v,lo,hi).rgb;
+                vec3 s=readEye(p-v,lo,hi).rgb;
+                vec3 e=readEye(p+h,lo,hi).rgb;
+                vec3 w=readEye(p-h,lo,hi).rgb;
+                vec3 ne=readEye(p+h+v,lo,hi).rgb;
+                vec3 nw=readEye(p-h+v,lo,hi).rgb;
+                vec3 se=readEye(p+h-v,lo,hi).rgb;
+                vec3 sw=readEye(p-h-v,lo,hi).rgb;
+                float lC=lumaOf(c);
+                float lN=lumaOf(n); float lS=lumaOf(s);
+                float lE=lumaOf(e); float lW=lumaOf(w);
+                float lNE=lumaOf(ne); float lNW=lumaOf(nw);
+                float lSE=lumaOf(se); float lSW=lumaOf(sw);
+                // Sobel edge gradient & strength.
+                float gx=(lNE+2.*lE+lSE)-(lNW+2.*lW+lSW);
+                float gy=(lNW+2.*lN+lNE)-(lSW+2.*lS+lSE);
+                float grad=sqrt(gx*gx+gy*gy);
+                float edge=smoothstep(.08,.45,grad);
+                // Find local darkest neighbor (to tighten anime ink lines) & brightest (for clamp).
+                vec3 d1=lN<lS ? n : s;
+                vec3 d2=lE<lW ? e : w;
+                vec3 darkest=lumaOf(d1)<lumaOf(d2) ? d1 : d2;
+                vec3 brightest=max(c,max(max(n,s),max(e,w)));
+                // Push blurry edge pixels slightly toward the dark ink center + mild crisp unsharp.
+                float inkMask=edge*clamp((lumaOf(brightest)-lC)*2.2,0.,1.);
+                vec3 thinned=mix(c,darkest,inkMask*.38);
+                vec3 blur=.25*(n+s+e+w);
+                vec3 crisp=thinned+(thinned-blur)*(.55*edge);
+                vec3 mn=min(c,min(min(n,s),min(e,w)));
+                return clamp(clamp(crisp,mn,brightest),0.,1.);
+            }
+            vec3 applyEnhance(vec2 p, vec2 lo, vec2 hi, vec3 c){
+                if(enhance==3) return applyAnime4K(p,lo,hi,c);
+                if(enhance==2) return applySGSR(p,lo,hi,c);
+                if(enhance==1) return applyCAS(p,lo,hi,c);
+                if(sharpen>0.){
+                    vec2 h=vec2(pixel.x,0.);
+                    vec2 v=vec2(0.,pixel.y);
+                    vec3 blur=.25*(readEye(p+h,lo,hi).rgb+readEye(p-h,lo,hi).rgb+
+                                   readEye(p+v,lo,hi).rgb+readEye(p-v,lo,hi).rgb);
+                    return c+clamp((c-blur)*sharpen,vec3(-.045),vec3(.045));
+                }
+                return c;
+            }
             void main(){
                 vec2 movieUV=uv;
                 if(mode==8 || mode==9 || mode==10) movieUV.y=min(1.,uv.y*videoScale);
@@ -329,7 +428,9 @@ internal class StereoRenderer(
                     vec2 origin=(1.-extent)*vec2(eye,1.-eye);
                     vec2 q=movieUV*2.-1.;
                     vec2 local=clamp(movieUV+alignment*(.5-eye),pixel*.5,1.-pixel*.5);
-                    vec4 color=readEye(origin+local*extent,origin,origin+extent);
+                    vec2 sp=origin+local*extent;
+                    vec4 color=readEye(sp,origin,origin+extent);
+                    color.rgb=applyEnhance(sp,origin,origin+extent,color.rgb);
                     color.rgb=displayRGB(color.rgb);
                     color.rgb=cinemaEdge(q,color.rgb);
                     gl_FragColor=vec4(color.rgb,1.);
@@ -352,13 +453,7 @@ internal class StereoRenderer(
                     vec2 hi=origin+extent-.5*pixel;
                     p=origin+local*extent;
                     vec4 color=readEye(p,lo,hi);
-                    if(sharpen>0.){
-                        vec2 h=vec2(pixel.x,0.);
-                        vec2 v=vec2(0.,pixel.y);
-                        vec3 blur=.25*(readEye(p+h,lo,hi).rgb+readEye(p-h,lo,hi).rgb+
-                                       readEye(p+v,lo,hi).rgb+readEye(p-v,lo,hi).rgb);
-                        color.rgb+=clamp((color.rgb-blur)*sharpen,vec3(-.045),vec3(.045));
-                    }
+                    color.rgb=applyEnhance(p,lo,hi,color.rgb);
                     color.rgb=displayRGB(color.rgb);
                     if(mode==8){
                         vec2 q=movieUV*2.-1.;
@@ -447,6 +542,7 @@ internal class StereoRenderer(
                 glUniform1i(glGetUniformLocation(program,"exchange"),if(correction.swap) 1 else 0)
                 glUniform1i(glGetUniformLocation(program,"singleEye"),if(correction.flat) 1 else 0)
                 glUniform1f(glGetUniformLocation(program,"sharpen"),if(correction.sharp) .55f else 0f)
+                glUniform1i(glGetUniformLocation(program,"enhance"),correction.enhance)
             }
             glDrawArrays(GL_TRIANGLE_STRIP,0,4)
         }
