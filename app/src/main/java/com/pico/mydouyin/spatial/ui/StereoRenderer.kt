@@ -486,7 +486,10 @@ internal class StereoRenderer(
                 vec3 nearLight=sampleEdge(borderUv,tangent,tangRadius,.03+.04*spread,normal);
                 vec3 midLight=sampleEdge(borderUv,tangent,tangRadius*1.55,.08+.09*spread,normal);
                 vec3 rayLight=mix(nearLight,midLight,(glowStyle==1 ? .45 : .28)*spread);
-                vec3 light=mix(rayLight,samplePerimeterRing(),wallBlend);
+                vec3 ringLight=samplePerimeterRing();
+                // Blend softly toward the perimeter average at wider distances so dark hair
+                // or shadowed edges don't carve sharp rectangular cutouts into the halo.
+                vec3 light=mix(rayLight,ringLight,max(wallBlend,smoothstep(.15,1.25,d)*.32));
                 float luma=dot(light,vec3(.2126,.7152,.0722));
                 light=max(vec3(0.),mix(vec3(luma),light,sat));
                 float coverage=smoothstep(.85,1.45,glow);
@@ -505,20 +508,18 @@ internal class StereoRenderer(
             }
             vec4 cinemaEdge(vec2 q,vec3 rgb,bool guardRow){
                 // Equal physical radius on both axes and both eyes.
-                // Soft feathered transition melts the movie border smoothly into the 360° glow dome.
+                // Pure single-premultiplied alpha feather melts straight into the 360° glow dome
+                // behind the movie with zero dark border ring or mismatched rectangle seam.
                 vec2 corner;
                 float sd=cinemaSd(q,corner);
                 float shortSide=min(screenHalf.x,screenHalf.y);
-                float feather=max(.068*shortSide,2.*max(pixel.x*screenHalf.x,pixel.y*screenHalf.y));
+                float feather=max(.048*shortSide,2.*max(pixel.x*screenHalf.x,pixel.y*screenHalf.y));
                 if(sd<=-feather) return vec4(rgb,1.);
-                vec3 outer=surround(q).rgb;
-                float outerPeak=max(outer.r,max(outer.g,outer.b));
                 float t=smoothstep(-feather,0.,sd);
                 float edgeMix=t*t*(3.-2.*t);
-                vec3 blended=mix(rgb,outer,edgeMix*smoothstep(.02,.35,outerPeak));
                 // Keep the guard strip opaque for seam protection.
                 float alpha=guardRow ? 1. : (1.-edgeMix);
-                return vec4(blended*alpha,alpha);
+                return vec4(rgb*alpha,alpha);
             }
             vec4 readEye(vec2 p, vec2 lo, vec2 hi){
                 vec2 q=clamp(p,lo,hi);
