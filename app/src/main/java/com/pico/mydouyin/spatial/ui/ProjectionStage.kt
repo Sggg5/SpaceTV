@@ -164,7 +164,8 @@ internal fun ProjectionScreen() {
         }
     }
     val sides=remember { CinemaPanels() }
-    LaunchedEffect(source,cinemaEntry) { sides.conversion=false }
+    // Preserve the user's 2D-to-3D conversion toggle across consecutive videos in cinema mode.
+    LaunchedEffect(cinemaEntry) { if(!cinemaEntry) sides.conversion=false }
     val convert=sides.conversion
     var nativeFailed by remember(source,convert) { mutableStateOf(false) }
     val route=stereoRoute(frame!=null && convert && view.packing==Packing.MONO,nativeFailed,engine.videoWidth,engine.videoHeight)
