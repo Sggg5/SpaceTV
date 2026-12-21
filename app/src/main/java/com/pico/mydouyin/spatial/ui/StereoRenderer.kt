@@ -36,6 +36,17 @@ internal class StereoRenderer(
     private val thread = HandlerThread("StereoGL").apply { start() }
     private val gl = Handler(thread.looper)
     private val worker = Executors.newSingleThreadExecutor()
+    private val rifeWorker = Executors.newSingleThreadExecutor()
+    @Volatile private var rifeSession: com.pico.mydouyin.spatial.player.RifeSession? = null
+    @Volatile private var rifeInitStarted = false
+    @Volatile private var rifeFailed = false
+    @Volatile private var rifeBusy = false
+    private val rifeIn0 = ByteBuffer.allocateDirect(W * H * 4)
+    private val rifeIn1 = ByteBuffer.allocateDirect(W * H * 4)
+    private val rifeOut = ByteBuffer.allocateDirect(W * H * 4)
+    private var rifeFlip = 0
+    private var rifeFrames = 0
+    private var rifeTex = 0
     @Volatile private var closed = false
     private var display = EGL_NO_DISPLAY
     private var context = EGL_NO_CONTEXT
@@ -79,7 +90,8 @@ internal class StereoRenderer(
         if (interpFbo != 0) { glDeleteFramebuffers(1, intArrayOf(interpFbo), 0); interpFbo = 0 }
         if (interpTex[0] != 0) { glDeleteTextures(2, interpTex, 0); interpTex[0] = 0; interpTex[1] = 0 }
         if (interpProgram != 0) { glDeleteProgram(interpProgram); interpProgram = 0 }
-        interpW = 0; interpH = 0; interpFrames = 0; interpPrevTime = 0L
+        if (rifeTex != 0) { glDeleteTextures(1, intArrayOf(rifeTex), 0); rifeTex = 0 }
+        interpW = 0; interpH = 0; interpFrames = 0; interpPrevTime = 0L; rifeFrames = 0
     }
 
     private fun ensureInterp() {
@@ -278,6 +290,8 @@ internal class StereoRenderer(
         gl.post {
             worker.execute { model?.close() }
             worker.shutdown()
+            rifeWorker.execute { rifeSession?.close(); rifeSession = null }
+            rifeWorker.shutdown()
             releaseInterp()
             source?.setOnFrameAvailableListener(null)
             decoder?.release()
@@ -785,6 +799,17 @@ internal class StereoRenderer(
                 if (delta in 14f..120f) interpIntervalMs = interpIntervalMs * 0.72f + delta * 0.28f
             }
             interpPrevTime = now
+            // Kick off lazy RIFE v4.6 Vulkan init when user selects RIFE AI (interpMode == 2).
+            if (correction.interpMode == 2 && !rifeInitStarted && !rifeFailed) {
+                val rootDir = com.pico.mydouyin.spatial.player.RifeNative.modelRootDir
+                if (rootDir != null) {
+                    rifeInitStarted = true
+                    rifeWorker.execute {
+                        val s = com.pico.mydouyin.spatial.player.RifeSession.create(assets, rootDir, useGpu = true)
+                        if (s != null) rifeSession = s else rifeFailed = true
+                    }
+                }
+            }
             interpIdx = 1 - interpIdx
             glBindFramebuffer(GL_FRAMEBUFFER, interpFbo)
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, interpTex[interpIdx], 0)
@@ -794,6 +819,49 @@ internal class StereoRenderer(
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
             glBindFramebuffer(GL_FRAMEBUFFER, 0)
             interpFrames++
+            val useRife = correction.interpMode == 2 && rifeSession != null && !rifeFailed
+            if (useRife) {
+                val bufCurr = if (rifeFlip == 0) rifeIn0 else rifeIn1
+                val bufPrev = if (rifeFlip == 0) rifeIn1 else rifeIn0
+                rifeFlip = 1 - rifeFlip
+                glBindFramebuffer(GL_FRAMEBUFFER, sampleFbo)
+                draw(11, W, H)
+                glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, bufCurr)
+                glBindFramebuffer(GL_FRAMEBUFFER, 0)
+                rifeFrames++
+                if (rifeFrames >= 2 && !rifeBusy) {
+                    rifeBusy = true
+                    val scheduledId = frameId
+                    rifeWorker.execute {
+                        val ok = rifeSession?.interpolate(bufPrev, bufCurr, rifeOut, W, H, 0.5f) == true
+                        rifeBusy = false
+                        if (ok && !closed) {
+                            gl.post {
+                                if (!closed && correction.interpMode == 2 && frameId == scheduledId) guarded {
+                                    if (rifeTex == 0) {
+                                        val ids = IntArray(1)
+                                        glGenTextures(1, ids, 0)
+                                        rifeTex = ids[0]
+                                        glActiveTexture(GL_TEXTURE5)
+                                        glBindTexture(GL_TEXTURE_2D, rifeTex)
+                                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+                                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+                                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+                                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+                                        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, W, H, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
+                                    }
+                                    glActiveTexture(GL_TEXTURE5)
+                                    glBindTexture(GL_TEXTURE_2D, rifeTex)
+                                    rifeOut.rewind()
+                                    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, rifeOut)
+                                    // Upload into interpTex[1 - interpIdx] so next draw shows RIFE AI frame cleanly
+                                    glActiveTexture(GL_TEXTURE0)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             interpPending?.let { gl.removeCallbacks(it) }
             if (interpFrames >= 2 && interpIntervalMs in 26f..85f) {
                 drawInterpFrame(0.5f, drawGlow = cinema != null)

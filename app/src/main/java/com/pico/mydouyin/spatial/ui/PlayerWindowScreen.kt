@@ -119,7 +119,8 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
     }
     var autoImmersive by remember { mutableStateOf(prefs.getBoolean("autoImmersive",true)) }
     var enhance by remember { mutableStateOf(prefs.getInt("enhance",0).coerceIn(0,3)) }
-    var interp by remember { mutableStateOf(prefs.getBoolean("interp",false)) }
+    var interpMode by remember { mutableStateOf(prefs.getInt("interpMode",if(prefs.getBoolean("interp",false)) 1 else 0).coerceIn(0,2)) }
+    val interp = interpMode != 0
     var editingQuality by remember { mutableStateOf(false) }
     val useShader = mapColor || enhance != 0 || interp
     val recognized=probe.projection
@@ -221,6 +222,7 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                     colorSize = colorSize,
                     enhance = enhance,
                     interp = interp,
+                    interpMode = interpMode,
                     strength = strength,
                     sourceLayout = layout,
                     panelSize = windowSize,
@@ -347,13 +349,11 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                         }
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Text("补帧", color = GlassInk)
-                                            SourceChoice("关闭", !interp) {
-                                                interp = false
-                                                prefs.edit().putBoolean("interp", false).apply()
-                                            }
-                                            SourceChoice("MEMC 2×", interp) {
-                                                interp = true
-                                                prefs.edit().putBoolean("interp", true).apply()
+                                            listOf("关闭" to 0, "MEMC 2×" to 1, "RIFE AI" to 2).forEach { (label, mode) ->
+                                                SourceChoice(label, interpMode == mode) {
+                                                    interpMode = mode
+                                                    prefs.edit().putBoolean("interp", mode != 0).putInt("interpMode", mode).apply()
+                                                }
                                             }
                                             SourceChoice("完成", true) { editingQuality = false }
                                         }
@@ -448,6 +448,7 @@ private fun SpatialVideoSurface(
     colorSize: androidx.compose.ui.unit.IntSize?,
     enhance: Int,
     interp: Boolean,
+    interpMode: Int,
     sourceLayout: StereoLayout,
     panelSize: androidx.compose.ui.unit.DpSize,
     onFailure: () -> Unit,
@@ -460,6 +461,7 @@ private fun SpatialVideoSurface(
     }
     val currentOverlay by androidx.compose.runtime.rememberUpdatedState(overlay)
     val app = LocalContext.current.applicationContext
+    com.pico.mydouyin.spatial.player.RifeNative.modelRootDir = app.noBackupFilesDir
     val engine = SpatialAppStore.playbackEngine
     val stereo = route != StereoRoute.FLAT
     val converter = LocalPhysicalLengthConverter.current
@@ -485,8 +487,8 @@ private fun SpatialVideoSurface(
         var lastW by remember { mutableFloatStateOf(0f) }
         var lastH by remember { mutableFloatStateOf(0f) }
         var activeRenderer by remember { mutableStateOf<StereoRenderer?>(null) }
-        LaunchedEffect(activeRenderer, enhance, interp) {
-            activeRenderer?.adjust(EyeCorrection(enhance = enhance, interp = interp))
+        LaunchedEffect(activeRenderer, enhance, interp, interpMode) {
+            activeRenderer?.adjust(EyeCorrection(enhance = enhance, interp = interp, interpMode = interpMode))
         }
 
         DisposableEffect(Unit) {
@@ -523,7 +525,7 @@ private fun SpatialVideoSurface(
                 }
                 stereo || mapColor -> renderer=StereoRenderer(app.assets,output,onSurfaceReady,onFailure,
                     packedMode=if(stereo) 0 else 5,videoColor={engine.videoColor}).also {
-                    it.adjust(EyeCorrection(enhance = enhance, interp = interp))
+                    it.adjust(EyeCorrection(enhance = enhance, interp = interp, interpMode = interpMode))
                     activeRenderer = it
                     it.start()
                 }

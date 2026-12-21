@@ -119,9 +119,9 @@ internal fun ProjectionScreen() {
     val prefs=LocalContext.current.getSharedPreferences("projection",android.content.Context.MODE_PRIVATE)
     LaunchedEffect(key,source,view.projection) {
         val savedEnhance=prefs.getInt("enhance",0).coerceIn(0,3)
-        val savedInterp=prefs.getBoolean("interp",false)
+        val savedInterpMode=prefs.getInt("interpMode",if(prefs.getBoolean("interp",false)) 1 else 0).coerceIn(0,2)
         val savedGlow=if(view.projection==Projection.CINEMA) prefs.getFloat("glow",.85f) else view.eyes.glow
-        view=view.copy(eyes=view.eyes.copy(glow=savedGlow,enhance=savedEnhance,interp=savedInterp))
+        view=view.copy(eyes=view.eyes.copy(glow=savedGlow,enhance=savedEnhance,interp=savedInterpMode!=0,interpMode=savedInterpMode))
     }
     var placement by remember {
         mutableStateOf(CinemaPlacement(prefs.getInt("cinemaDistanceDm",75),prefs.getInt("cinemaSize",100)).bounded())
@@ -148,6 +148,7 @@ internal fun ProjectionScreen() {
         if(view.packing==Packing.SBS) width/2 else width,
         if(view.packing==Packing.TB) height/2 else height,aspect) else null
     val app=LocalContext.current.applicationContext
+    com.pico.mydouyin.spatial.player.RifeNative.modelRootDir=app.noBackupFilesDir
     val strength=remember {
         PicoStrengthControl(prefs.getInt("picoDepth",PicoStrength.MODERATE.level)) { level ->
             prefs.edit().putInt("picoDepth",level).apply()
@@ -330,14 +331,15 @@ internal fun ProjectionScreen() {
                     ProjectionControls(sides,placement,::place,route,strength,{ packing,enable ->
                         manualPacking=true
                         sides.conversion=enable
-                        view=view.copy(packing=packing,eyes=EyeCorrection(glow=view.eyes.glow,enhance=view.eyes.enhance,interp=view.eyes.interp))
+                        view=view.copy(packing=packing,eyes=EyeCorrection(glow=view.eyes.glow,enhance=view.eyes.enhance,interp=view.eyes.interp,interpMode=view.eyes.interpMode))
                     },view,{
                         if(it.projection==Projection.CINEMA && it.eyes.glow!=view.eyes.glow && view.projection==Projection.CINEMA)
                             prefs.edit().putFloat("glow",it.eyes.glow).apply()
                         if(it.eyes.enhance!=view.eyes.enhance)
                             prefs.edit().putInt("enhance",it.eyes.enhance).apply()
-                        if(it.eyes.interp!=view.eyes.interp)
-                            prefs.edit().putBoolean("interp",it.eyes.interp).apply()
+                        if(it.eyes.interp!=view.eyes.interp || it.eyes.interpMode!=view.eyes.interpMode) {
+                            prefs.edit().putBoolean("interp",it.eyes.interpMode!=0).putInt("interpMode",it.eyes.interpMode).apply()
+                        }
                         if(it.projection!=view.projection || it.fov!=view.fov) manualProjection=true
                         if(it.projection==view.projection && it.packing!=view.packing) manualPacking=true
                         view=if(!manualPacking && detected!=null) it.copy(packing=detected) else it
@@ -528,7 +530,7 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                                 v.projection==Projection.CINEMA && mode==Projection.HALF -> Packing.SBS
                                 else -> v.packing
                             }
-                            set(v.copy(projection=mode,packing=packing,eyes=EyeCorrection(glow=v.eyes.glow,enhance=v.eyes.enhance,interp=v.eyes.interp),zoom=100))
+                            set(v.copy(projection=mode,packing=packing,eyes=EyeCorrection(glow=v.eyes.glow,enhance=v.eyes.enhance,interp=v.eyes.interp,interpMode=v.eyes.interpMode),zoom=100))
                         }
                     }
                     SourceChoice("完成") { menu="" }
@@ -539,7 +541,7 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                         listOf("柔和" to .52f,"标准" to .85f,"浓郁" to 1.15f,"沉浸" to 1.45f).forEach { (label,level) ->
                             SourceChoice(label,v.eyes.glow==level) { set(v.copy(eyes=v.eyes.copy(glow=level))) }
                         }
-                    } else Packing.entries.forEach { p -> SourceChoice(p.label,v.packing==p) { set(v.copy(packing=p,eyes=EyeCorrection(glow=v.eyes.glow,sharp=v.eyes.sharp,enhance=v.eyes.enhance,interp=v.eyes.interp))) } }
+                    } else Packing.entries.forEach { p -> SourceChoice(p.label,v.packing==p) { set(v.copy(packing=p,eyes=EyeCorrection(glow=v.eyes.glow,sharp=v.eyes.sharp,enhance=v.eyes.enhance,interp=v.eyes.interp,interpMode=v.eyes.interpMode))) } }
                     if(v.packing!=Packing.MONO) SourceChoice("交换左右眼",v.eyes.swap) { set(v.copy(eyes=v.eyes.copy(swap=!v.eyes.swap))) }
                     if(v.projection==Projection.FISH) SourceChoice("${v.fov}°") {
                         set(v.copy(fov=when(v.fov){180->190;190->200;200->220;else->180}))
@@ -553,8 +555,11 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                 }
                 Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
                     Text("补帧",color=GlassInk)
-                    SourceChoice("关闭",!v.eyes.interp) { set(v.copy(eyes=v.eyes.copy(interp=false))) }
-                    SourceChoice("MEMC 2×",v.eyes.interp) { set(v.copy(eyes=v.eyes.copy(interp=true))) }
+                    listOf("关闭" to 0,"MEMC 2×" to 1,"RIFE AI" to 2).forEach { (label,mode) ->
+                        SourceChoice(label,v.eyes.interpMode==mode) {
+                            set(v.copy(eyes=v.eyes.copy(interp=mode!=0,interpMode=mode)))
+                        }
+                    }
                 }
             } else if(menu=="comfort" || menu=="align" || menu=="more") {
                 ViewingComfort(v,set,center,menu) { menu=it }

@@ -205,6 +205,38 @@ class CinemaGlowTest {
             reader.close()
         }
     }
+
+    @Test fun rifeVulkanInferenceProducesMidpointFrame() {
+        val ctx=InstrumentationRegistry.getInstrumentation().targetContext
+        val session=com.pico.mydouyin.spatial.player.RifeSession.create(ctx,useGpu=true)
+        checkNotNull(session) { "RifeSession failed to initialize on Vulkan GPU" }
+        session.use { rife ->
+            val w=320; val h=192
+            val in0=java.nio.ByteBuffer.allocateDirect(w*h*4)
+            val in1=java.nio.ByteBuffer.allocateDirect(w*h*4)
+            val out=java.nio.ByteBuffer.allocateDirect(w*h*4)
+            fun fillSquare(buf:java.nio.ByteBuffer, left:Int) {
+                for(y in 0 until h) for(x in 0 until w) {
+                    val v=if(x in left until left+48 && y in 72 until 120) 240.toByte() else 20.toByte()
+                    val p=(y*w+x)*4
+                    buf.put(p,v); buf.put(p+1,v); buf.put(p+2,v); buf.put(p+3,255.toByte())
+                }
+            }
+            fillSquare(in0,80)
+            fillSquare(in1,140)
+            // Warmup + timed inference
+            check(rife.interpolate(in0,in1,out,w,h,0.5f)) { "RIFE warmup failed" }
+            val t0=android.os.SystemClock.elapsedRealtime()
+            check(rife.interpolate(in0,in1,out,w,h,0.5f)) { "RIFE timed inference failed" }
+            val ms=android.os.SystemClock.elapsedRealtime()-t0
+            android.util.Log.i("RifeTest","RIFE v4.6 Vulkan 320x192 inference: ${ms}ms")
+            // Expected midpoint square center around x = 110..158 (check x=134, y=96).
+            val midPixel=out.get((96*w+134)*4).toInt() and 255
+            val farPixel=out.get((96*w+20)*4).toInt() and 255
+            android.util.Log.i("RifeTest","midPixel=$midPixel farPixel=$farPixel")
+            check(midPixel>120 && farPixel<60) { "Unexpected RIFE output: mid=$midPixel far=$farPixel" }
+        }
+    }
 }
 
 
