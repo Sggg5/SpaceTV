@@ -52,4 +52,16 @@ class ProjectionRecognitionTest {
         assertNull(changed.projection)
         assertFalse(changed.entryHandled)
     }
+
+    @Test fun projectionHintDefaultsToFlatMonoFor2D() {
+        assertEquals(ViewSpec(Projection.FLAT,Packing.MONO),projectionHint("普通电影_1080p.mp4"))
+        assertEquals(ViewSpec(Projection.FLAT,Packing.MONO),projectionHint("2026-12-21_vlog.mp4"))
+        assertEquals(ViewSpec(Projection.FLAT,Packing.SBS),projectionHint("movie.SBS.mkv"))
+        assertEquals(ViewSpec(Projection.FLAT,Packing.TB),projectionHint("movie.TB.mkv"))
+        assertEquals(Projection.HALF,projectionHint("demo_VR180_LR.mp4").projection)
+        assertEquals(Packing.SBS,projectionHint("demo_VR180_LR.mp4").packing)
+        assertEquals(Projection.FULL,projectionHint("city_360.mp4").projection)
+        assertEquals(Projection.FISH,projectionHint("VR180_Fisheye_190_SBS.mkv").projection)
+        assertEquals(190,projectionHint("VR180_Fisheye_190_SBS.mkv").fov)
+    }
 }

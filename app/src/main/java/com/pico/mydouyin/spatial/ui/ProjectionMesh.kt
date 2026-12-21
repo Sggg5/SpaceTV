@@ -37,17 +37,19 @@ internal data class ViewSpec(
 
 internal fun projectionHint(name:String):ViewSpec {
     val s=name.lowercase()
-    val geometry=when {
-        "fisheye" in s || "鱼眼" in s -> Projection.FISH
-        Regex("(?<![0-9])360(?![0-9])").containsMatchIn(s) -> Projection.FULL
-        else -> Projection.HALF
-    }
+    val recognized=ProjectionRecognition.name(name)
+    val geometry=recognized?.projection ?: Projection.FLAT
     val packing=when {
+        recognized!=null && recognized.eyes==StereoMatch.TB -> Packing.TB
+        recognized!=null && recognized.eyes==StereoMatch.SBS -> Packing.SBS
+        recognized!=null && recognized.eyes==StereoMatch.MONO -> Packing.MONO
         Regex("(^|[^a-z])(tb|ou|top.bottom|over.under)([^a-z]|$)|上下").containsMatchIn(s) -> Packing.TB
-        "mono" in s || "单眼" in s -> Packing.MONO
-        else -> Packing.SBS
+        Regex("(^|[^a-z])(h?sbs|lr|left.right)([^a-z]|$)|左右").containsMatchIn(s) -> Packing.SBS
+        "mono" in s || "单眼" in s || "单目" in s -> Packing.MONO
+        else -> Packing.MONO
     }
-    return ViewSpec(geometry,packing)
+    val fov=recognized?.fov ?: 180
+    return ViewSpec(geometry,packing,fov=fov)
 }
 
 // The video material splits the packed texture per eye. Each mesh uses a full eye's UVs.
