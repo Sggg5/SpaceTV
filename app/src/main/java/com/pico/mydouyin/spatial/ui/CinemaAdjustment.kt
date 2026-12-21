@@ -229,14 +229,15 @@ internal fun CinemaShortcut(
                 val dyaw=wrapDeltaDeg(nowAngles.yaw-prevAngles.yaw)
                 val dpitch=nowAngles.pitch-prevAngles.pitch
                 val droll=wrapDeltaDeg(nowAngles.roll-prevAngles.roll)
-                tgtYaw=(tgtYaw-dyaw*1.45f).coerceIn(-90f,90f)
-                tgtPitch=(tgtPitch+dpitch*1.45f).coerceIn(-65f,75f)
-                tgtRoll=(tgtRoll+droll*1.15f).coerceIn(-45f,45f)
+                tgtYaw=(tgtYaw-dyaw*0.90f).coerceIn(-90f,90f)
+                tgtPitch=(tgtPitch+dpitch*0.90f).coerceIn(-65f,75f)
+                tgtRoll=(tgtRoll+droll*0.85f).coerceIn(-45f,45f)
             }
             prevAngles=nowAngles
             // 2) Smooth frame-rate-independent thumbstick adjustments while holding trigger.
+            // In flat cinema mode, right-stick RIGHT (+rx) moves the floating screen RIGHT (+yaw).
             if(dt>0f) {
-                tgtYaw=(tgtYaw-rx*80f*dt).coerceIn(-90f,90f)
+                tgtYaw=(tgtYaw+rx*48f*dt).coerceIn(-90f,90f)
                 tgtZoom=(tgtZoom+ry*65f*dt).coerceIn(50f,160f)
                 tgtDist=(tgtDist-ly*45f*dt).coerceIn(40f,120f)
                 tgtSway=(tgtSway+lx*105f*dt).coerceIn(-150f,150f)
@@ -353,13 +354,13 @@ internal fun ImmersiveShortcut(
             if(nowAngles!=null && prevAngles!=null) {
                 val dyaw=wrapDeltaDeg(nowAngles.yaw-prevAngles.yaw)
                 val dpitch=nowAngles.pitch-prevAngles.pitch
-                tgt=tgt.copy(yaw=tgt.yaw-dyaw*1.45f,pitch=tgt.pitch+dpitch*1.45f).bounded(is360)
+                tgt=tgt.copy(yaw=tgt.yaw-dyaw*0.90f,pitch=tgt.pitch+dpitch*0.90f).bounded(is360)
             }
             prevAngles=nowAngles
             // 2) Smooth frame-rate-independent thumbstick zoom/pan/move/rotate.
             if(dt>0f) {
                 tgt=tgt.copy(
-                    yaw=tgt.yaw-rx*80f*dt,
+                    yaw=tgt.yaw-rx*48f*dt,
                     zoom=tgt.zoom+ry*1.05f*dt,
                     swayX=tgt.swayX+lx*3.4f*dt,
                     moveZ=tgt.moveZ+ly*4.8f*dt
