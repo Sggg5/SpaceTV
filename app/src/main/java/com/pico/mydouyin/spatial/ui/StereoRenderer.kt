@@ -47,6 +47,16 @@ internal class StereoRenderer(
     private var rifeFlip = 0
     private var rifeFrames = 0
     private var rifeTex = 0
+    // Live Qualcomm QuickSRNetSmall (150 KB) 4x AI super-resolution state.
+    private val srWorker = Executors.newSingleThreadExecutor()
+    @Volatile private var srSession: com.pico.mydouyin.spatial.player.QuickSr? = null
+    @Volatile private var srInitStarted = false
+    @Volatile private var srFailed = false
+    @Volatile private var srBusy = false
+    @Volatile private var srHasTexture = false
+    private val srIn = ByteBuffer.allocateDirect(com.pico.mydouyin.spatial.player.QuickSr.IN_W * com.pico.mydouyin.spatial.player.QuickSr.IN_H * 4)
+    private val srOut = ByteBuffer.allocateDirect(com.pico.mydouyin.spatial.player.QuickSr.OUT_W * com.pico.mydouyin.spatial.player.QuickSr.OUT_H * 4)
+    private var srTex = 0
     @Volatile private var closed = false
     private var display = EGL_NO_DISPLAY
     private var context = EGL_NO_CONTEXT
@@ -292,6 +302,9 @@ internal class StereoRenderer(
             worker.shutdown()
             rifeWorker.execute { rifeSession?.close(); rifeSession = null }
             rifeWorker.shutdown()
+            srWorker.execute { srSession?.close(); srSession = null }
+            srWorker.shutdown()
+            if (srTex != 0) { glDeleteTextures(1, intArrayOf(srTex), 0); srTex = 0 }
             releaseInterp()
             source?.setOnFrameAvailableListener(null)
             decoder?.release()
@@ -388,6 +401,8 @@ internal class StereoRenderer(
             }
             uniform sampler2D depthMap;
             uniform sampler2D previousMap;
+            uniform sampler2D srMap;
+            uniform int srReady;
             uniform float phase;
             uniform mat4 transform;
             uniform int mode;
@@ -579,7 +594,14 @@ internal class StereoRenderer(
                 return clamp(clamp(crisp,mn,brightest),0.,1.);
             }
             vec3 applyEnhance(vec2 p, vec2 lo, vec2 hi, vec3 c){
-                if(enhance==4) return applySGSR(p,lo,hi,c);
+                if(enhance==4){
+                    if(srReady==1){
+                        vec2 uvEye=(p-lo)/max(hi-lo,vec2(1.e-4));
+                        vec3 ai=texture2D(srMap,clamp(uvEye,0.,1.)).rgb;
+                        return applyCAS(p,lo,hi,mix(c,ai,.75));
+                    }
+                    return applySGSR(p,lo,hi,c);
+                }
                 if(enhance==3) return applyAnime4K(p,lo,hi,c);
                 if(enhance==2) return applySGSR(p,lo,hi,c);
                 if(enhance==1) return applyCAS(p,lo,hi,c);
@@ -764,6 +786,60 @@ internal class StereoRenderer(
                             gl.postDelayed({
                                 if (frameId == sampledFrame) guarded { render(false) }
                             }, 160)
+                        }
+                    }
+                }
+            }
+        }
+        glUniform1i(glGetUniformLocation(program,"enhance"),correction.enhance)
+        glUniform1i(glGetUniformLocation(program,"srReady"),if(correction.enhance==4 && srHasTexture) 1 else 0)
+        if(sample && correction.enhance==4) {
+            if(!srInitStarted && !srFailed) {
+                val rootDir=com.pico.mydouyin.spatial.player.RifeNative.modelRootDir
+                if(rootDir!=null) {
+                    srInitStarted=true
+                    srWorker.execute {
+                        val s=com.pico.mydouyin.spatial.player.QuickSr.create(assets,rootDir)
+                        if(s!=null) srSession=s else srFailed=true
+                    }
+                }
+            }
+            val activeSr=srSession
+            if(activeSr!=null && !srBusy && !srFailed) {
+                srBusy=true
+                val inW=com.pico.mydouyin.spatial.player.QuickSr.IN_W
+                val inH=com.pico.mydouyin.spatial.player.QuickSr.IN_H
+                glBindFramebuffer(GL_FRAMEBUFFER,sampleFbo)
+                draw(11,inW,inH)
+                srIn.rewind()
+                glReadPixels(0,0,inW,inH,GL_RGBA,GL_UNSIGNED_BYTE,srIn)
+                glBindFramebuffer(GL_FRAMEBUFFER,0)
+                srWorker.execute {
+                    val ok=try { activeSr.upscale(srIn,srOut) } catch(_:Throwable) { false }
+                    srBusy=false
+                    if(ok && !closed) {
+                        gl.post {
+                            if(!closed && correction.enhance==4) guarded {
+                                if(srTex==0) {
+                                    val ids=IntArray(1)
+                                    glGenTextures(1,ids,0)
+                                    srTex=ids[0]
+                                    glActiveTexture(GL_TEXTURE6)
+                                    glBindTexture(GL_TEXTURE_2D,srTex)
+                                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR)
+                                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR)
+                                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE)
+                                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE)
+                                    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,com.pico.mydouyin.spatial.player.QuickSr.OUT_W,com.pico.mydouyin.spatial.player.QuickSr.OUT_H,0,GL_RGBA,GL_UNSIGNED_BYTE,null)
+                                    glUniform1i(glGetUniformLocation(program,"srMap"),6)
+                                }
+                                glActiveTexture(GL_TEXTURE6)
+                                glBindTexture(GL_TEXTURE_2D,srTex)
+                                srOut.rewind()
+                                glTexSubImage2D(GL_TEXTURE_2D,0,0,0,com.pico.mydouyin.spatial.player.QuickSr.OUT_W,com.pico.mydouyin.spatial.player.QuickSr.OUT_H,GL_RGBA,GL_UNSIGNED_BYTE,srOut)
+                                glActiveTexture(GL_TEXTURE0)
+                                srHasTexture=true
+                            }
                         }
                     }
                 }

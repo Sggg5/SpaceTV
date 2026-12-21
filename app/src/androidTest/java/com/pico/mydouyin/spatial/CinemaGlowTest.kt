@@ -262,6 +262,34 @@ class CinemaGlowTest {
             check(center>180 && corner<60) { "Unexpected SR output: center=$center corner=$corner" }
         }
     }
+
+    @Test fun quickSrProduces4xUpscaledFrame() {
+        val ctx=InstrumentationRegistry.getInstrumentation().targetContext
+        val sr=com.pico.mydouyin.spatial.player.QuickSr.create(ctx)
+        checkNotNull(sr) { "QuickSRNetSmall failed to initialize" }
+        sr.use { model ->
+            val iw=com.pico.mydouyin.spatial.player.QuickSr.IN_W
+            val ih=com.pico.mydouyin.spatial.player.QuickSr.IN_H
+            val ow=com.pico.mydouyin.spatial.player.QuickSr.OUT_W
+            val oh=com.pico.mydouyin.spatial.player.QuickSr.OUT_H
+            val inp=java.nio.ByteBuffer.allocateDirect(iw*ih*4)
+            val out=java.nio.ByteBuffer.allocateDirect(ow*oh*4)
+            for(y in 0 until ih) for(x in 0 until iw) {
+                val v=if(x in 32 until 96 && y in 32 until 96) 230.toByte() else 20.toByte()
+                val p=(y*iw+x)*4
+                inp.put(p,v); inp.put(p+1,v); inp.put(p+2,v); inp.put(p+3,255.toByte())
+            }
+            check(model.upscale(inp,out)) { "QuickSR warmup failed" }
+            val t0=android.os.SystemClock.elapsedRealtime()
+            check(model.upscale(inp,out)) { "QuickSR timed inference failed" }
+            val ms=android.os.SystemClock.elapsedRealtime()-t0
+            android.util.Log.i("QuickSRTest","QuickSRNetSmall 128x128->512x512 (4x): ${ms}ms")
+            val center=out.get(((256*ow)+256)*4).toInt() and 255
+            val corner=out.get((10*ow+10)*4).toInt() and 255
+            android.util.Log.i("QuickSRTest","center=$center corner=$corner")
+            check(center>180 && corner<60) { "Unexpected QuickSR output: center=$center corner=$corner" }
+        }
+    }
 }
 
 
