@@ -420,23 +420,28 @@ internal class StereoRenderer(
             uniform float videoScale;
             // q is measured in screen half-extents. Sample the actual perimeter
             // pigments at the closest screen edge and radiate them outward.
-            vec3 sampleEdge(vec2 uvBase, vec2 tangent, float radius, float depthInset, vec2 normal){
-                vec2 center=clamp(uvBase-normal*depthInset,vec2(.015),vec2(.985));
+            // Sample the movie perimeter at polar angle theta (0=+X, PI/2=+Y) with a wide
+            // Gaussian fan so the 360° dome is a silky, continuous radial color cloud with
+            // ZERO rectangular creases, ZERO sticking-out box edge, and ZERO zebra stripes.
+            vec3 samplePolarEdge(float theta, float arcHalf, float inset){
                 vec3 sum=vec3(0.);
                 vec3 energy=vec3(0.);
                 float total=0.;
-                // Wide 9-tap Gaussian filter melts point lights/spotlights into a silky ambient
-                // wash instead of projecting sharp radial zebra stripes onto the room.
                 for(int i=-4;i<=4;i++){
                     float t=float(i)*.25;
-                    float w=exp(-2.0*t*t);
-                    vec2 uvTap=clamp(center+tangent*(t*radius),vec2(.015),vec2(.985));
+                    float a=theta+t*arcHalf;
+                    vec2 dir=vec2(cos(a),sin(a));
+                    // Map unit direction smoothly to the perimeter of [0,1]^2.
+                    float m=max(abs(dir.x),abs(dir.y));
+                    vec2 p=dir/max(m,1.e-4);
+                    vec2 uvTap=clamp(p*(.5-inset)+.5,vec2(.015),vec2(.985));
+                    float w=exp(-1.9*t*t);
                     vec3 v=texture2D(depthMap,uvTap).rgb;
                     sum+=v*w;
                     energy+=v*v*w;
                     total+=w;
                 }
-                return mix(sum/total,sqrt(energy/total),.32);
+                return mix(sum/total,sqrt(energy/total),.30);
             }
             vec3 samplePerimeterRing(){
                 // 12 fixed samples around the 4 outer edges so closed walls match seamlessly.
@@ -469,29 +474,17 @@ internal class StereoRenderer(
                 float baseGain=glowStyle==3 ? 1.24 : (glowStyle==1 ? 1.14 : 1.08);
                 float spread=1.-exp(-spreadRate*d);
                 float falloff=exp(-fallRate*d);
-                // Continuous radial normal from the rounded rectangle, so rounded corners
-                // and outer corner quads fan smoothly outward without creases or dead pixels.
-                vec2 cDir=max(corner,vec2(0.));
-                vec2 normal=length(cDir)>1.e-4 ? normalize(cDir)*sign(q) :
-                    (abs(q.x)*screenHalf.x>abs(q.y)*screenHalf.y ? vec2(sign(q.x),0.) : vec2(0.,sign(q.y)));
-                vec2 tangent=vec2(-normal.y,normal.x);
-                // Blend closest border point with ray projection across the far corners
-                // so pigments fan out toward all sides instead of pinning to one corner texel.
-                vec2 clampAnchor=clamp(q,-1.,1.);
-                vec2 rayAnchor=q/max(1.,max(abs(q.x),abs(q.y)));
-                vec2 anchor=mix(clampAnchor,rayAnchor,smoothstep(0.,.8,d)*.45);
-                // Only converge at the very outer box-wall seam so visible glow never pools.
-                float wallDist=max(abs(q.x*screenHalf.x),abs(q.y*screenHalf.y));
-                float wallBlend=smoothstep(3.55,3.96,wallDist);
-                vec2 borderUv=anchor*.5+.5;
-                float tangRadius=(glowStyle==1 ? .18 : .14)+(glowStyle==1 ? .68 : (glowStyle==2 ? .32 : .56))*spread;
-                vec3 nearLight=sampleEdge(borderUv,tangent,tangRadius,.028+.035*spread,normal);
-                vec3 midLight=sampleEdge(borderUv,tangent,tangRadius*1.65,.055+.065*spread,normal);
-                vec3 rayLight=mix(nearLight,midLight,.30+.22*spread);
+                // Smooth polar direction (zero 45° corners or mismatched dome-rectangle edges).
+                vec2 p=q*screenHalf;
+                float theta=atan(p.y,p.x);
+                float arcHalf=(glowStyle==1 ? .48 : .34)+(glowStyle==1 ? .58 : (glowStyle==2 ? .22 : .42))*spread;
+                vec3 nearLight=samplePolarEdge(theta,arcHalf,.025+.025*spread);
+                vec3 midLight=samplePolarEdge(theta,arcHalf*1.6,.06+.05*spread);
+                vec3 rayLight=mix(nearLight,midLight,.35+.25*spread);
+                float wallDist=max(abs(p.x),abs(p.y));
+                float wallBlend=smoothstep(3.45,3.96,wallDist);
                 vec3 ringLight=samplePerimeterRing();
-                // Blend softly toward the perimeter average at wider distances so dark hair
-                // or shadowed edges don't carve sharp rectangular cutouts into the halo.
-                vec3 light=mix(rayLight,ringLight,max(wallBlend,smoothstep(.20,1.35,d)*.24));
+                vec3 light=mix(rayLight,ringLight,max(wallBlend,smoothstep(.25,1.45,d)*.22));
                 float luma=dot(light,vec3(.2126,.7152,.0722));
                 light=max(vec3(0.),mix(vec3(luma),light,sat));
                 float coverage=smoothstep(.85,1.45,glow);
@@ -509,14 +502,13 @@ internal class StereoRenderer(
                 return vec4(clamp(light,0.,1.)*alpha,alpha);
             }
             vec4 cinemaEdge(vec2 q,vec3 rgb,bool guardRow){
-                // Apple Spatial Video-style wide silky feathered vignette melts the screen border
-                // seamlessly into the surrounding room and ambient glow cloud (zero sharp cut).
+                // Noticeable yet balanced soft feather (sweet spot between .062 and .165),
+                // kept tighter along the bottom edge so burned-in subtitles stay crisp and complete.
                 vec2 corner;
                 float sd=cinemaSd(q,corner);
                 float shortSide=min(screenHalf.x,screenHalf.y);
-                // Keep the bottom edge tighter so burned-in movie subtitles stay crisp and readable.
-                float bottomKeep=mix(.45,1.,smoothstep(-1.,-.45,q.y));
-                float feather=max(.062*shortSide*bottomKeep,2.*max(pixel.x*screenHalf.x,pixel.y*screenHalf.y));
+                float bottomKeep=mix(.36,1.,smoothstep(-1.,-.50,q.y));
+                float feather=max(.105*shortSide*bottomKeep,2.*max(pixel.x*screenHalf.x,pixel.y*screenHalf.y));
                 if(sd<=-feather) return vec4(rgb,1.);
                 float t=smoothstep(-feather,0.,sd);
                 float edgeMix=t*t*(3.-2.*t);
