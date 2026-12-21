@@ -19,6 +19,7 @@ import java.util.concurrent.Executors
 private const val W = 320
 private const val H = 192
 private const val N = W * H
+private const val EDGE_GRID = 32
 
 /** Owns the decoder input. The caller owns the PICO output surface. */
 internal class StereoRenderer(
@@ -211,37 +212,59 @@ internal class StereoRenderer(
             uniform float glow;
             uniform int lightPacking;
             uniform float videoScale;
-            // q is measured in screen half-extents. Use a physical distance
-            // outside the rectangle so the halo stays round on portrait clips.
-            vec4 surround(vec2 q){
-                vec2 outside=max(abs(q)-1.,0.)*screenHalf;
-                float d=length(outside);
-                float spread=1.-exp(-1.38*d);
-                float farBlend=smoothstep(1.15,3.86,length(q*screenHalf));
-                // Fixed colour cells prevent bright edges from being repeated as rings.
-                // Project each direction onto the movie, widening the light with distance.
-                vec2 ray=q/max(1.,max(abs(q.x),abs(q.y)));
-                vec2 reach=max(screenHalf,vec2(.55));
-                vec2 delta=.5*ray*reach;
-                float sigma=.155+.225*spread;
+            // q is measured in screen half-extents. Sample the actual perimeter
+            // pigments at the closest screen edge and radiate them outward.
+            vec3 sampleEdge(vec2 uvBase, vec2 tangent, float radius, float depthInset, vec2 normal){
+                vec2 center=clamp(uvBase-normal*depthInset,vec2(.015),vec2(.985));
                 vec3 sum=vec3(0.);
                 vec3 energy=vec3(0.);
                 float total=0.;
                 for(int i=-2;i<=2;i++){
-                    for(int j=-2;j<=2;j++){
-                        vec2 cell=vec2(float(i),float(j))*.2;
-                        vec2 diff=(cell*reach-delta)/sigma;
-                        float weight=mix(exp(-.5*dot(diff,diff)),1.,farBlend);
-                        vec3 v=texture2D(depthMap,.5+cell).rgb;
-                        sum+=v*weight;
-                        energy+=v*v*weight;
-                        total+=weight;
-                    }
+                    float t=float(i)*.5;
+                    float w=exp(-2.2*t*t);
+                    vec2 uvTap=clamp(center+tangent*(t*radius),vec2(.015),vec2(.985));
+                    vec3 v=texture2D(depthMap,uvTap).rgb;
+                    sum+=v*w;
+                    energy+=v*v*w;
+                    total+=w;
                 }
-                vec3 light=mix(sum/total,sqrt(energy/total),.48);
+                return mix(sum/total,sqrt(energy/total),.35);
+            }
+            vec3 samplePerimeterRing(){
+                // 12 fixed samples around the 4 outer edges so closed walls match seamlessly.
+                vec3 sum=vec3(0.);
+                vec3 energy=vec3(0.);
+                for(int i=0;i<3;i++){
+                    float s=(float(i)+.5)/3.;
+                    vec3 c0=texture2D(depthMap,vec2(s,.045)).rgb;
+                    vec3 c1=texture2D(depthMap,vec2(s,.955)).rgb;
+                    vec3 c2=texture2D(depthMap,vec2(.045,s)).rgb;
+                    vec3 c3=texture2D(depthMap,vec2(.955,s)).rgb;
+                    sum+=c0+c1+c2+c3;
+                    energy+=c0*c0+c1*c1+c2*c2+c3*c3;
+                }
+                return mix(sum/12.,sqrt(energy/12.),.35);
+            }
+            vec4 surround(vec2 q){
+                vec2 anchor=clamp(q,-1.,1.);
+                vec2 rawOut=max(abs(q)-1.,0.);
+                vec2 outside=rawOut*screenHalf;
+                float d=length(outside);
+                float spread=1.-exp(-1.35*d);
+                float farBlend=smoothstep(1.35,3.75,length(q*screenHalf));
+                // Outward normal at the closest screen boundary point (safe at corners/inside).
+                vec2 normal=d>1.e-4 ? (sign(q)*rawOut)/max(length(rawOut),1.e-4) : vec2(0.);
+                vec2 tangent=vec2(-normal.y,normal.x);
+                // Anchor on the border strip and widen tangentially as light radiates outward.
+                vec2 borderUv=anchor*.5+.5;
+                float tangRadius=.035+.24*spread;
+                vec3 nearLight=sampleEdge(borderUv,tangent,tangRadius,.035+.055*spread,normal);
+                vec3 midLight=sampleEdge(borderUv,tangent,tangRadius*1.45,.10+.12*spread,normal);
+                vec3 rayLight=mix(nearLight,midLight,.32*spread);
+                vec3 light=mix(rayLight,samplePerimeterRing(),farBlend);
                 float luma=dot(light,vec3(.2126,.7152,.0722));
                 light=max(vec3(0.),mix(vec3(luma),light,1.22));
-                light*=min(glow,1.15)*mix(1.08-.42*spread,.52,farBlend);
+                light*=min(glow,1.15)*mix(1.08-.40*spread,.52,farBlend);
                 float alpha=(1.-.58*spread)*(1.-smoothstep(1.05,2.98,d));
                 float coverage=smoothstep(.85,1.45,glow);
                 alpha=mix(alpha*min(glow/.85,1.),max(alpha,.975),coverage);
@@ -268,13 +291,13 @@ internal class StereoRenderer(
                 vec2 p=movieUV;
                 if(mode==6){
                     vec3 avg=vec3(0.);
-                    for(int i=0;i<10;i++) for(int j=0;j<10;j++){
-                        vec2 q=p+(vec2(float(i),float(j))-4.5)/100.;
+                    for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++){
+                        vec2 q=clamp(p+vec2(float(i),float(j))*(.33/32.),0.,1.);
                         if(lightPacking==9) q.x*=.5;
                         if(lightPacking==10) q.y=.5+.5*q.y;
                         avg+=texture2D(video,(transform*vec4(q,0.,1.)).xy).rgb;
                     }
-                    gl_FragColor=vec4(displayRGB(avg/100.),1.);
+                    gl_FragColor=vec4(displayRGB(avg/9.),1.);
                     return;
                 }
                 if(mode==7){
@@ -364,7 +387,7 @@ internal class StereoRenderer(
         }
         for (unit in 1..2) {
             texture(unit,GL_TEXTURE_2D,if (unit == 1) "depthMap" else "previousMap")
-            if(cinema!=null && unit==1) glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,10,10,0,GL_RGBA,GL_UNSIGNED_BYTE,null)
+            if(cinema!=null && unit==1) glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,EDGE_GRID,EDGE_GRID,0,GL_RGBA,GL_UNSIGNED_BYTE,null)
             else glTexImage2D(GL_TEXTURE_2D,0,GL_LUMINANCE,W,H,0,GL_LUMINANCE,GL_UNSIGNED_BYTE,null)
         }
         val fb = IntArray(1)
@@ -451,9 +474,9 @@ internal class StereoRenderer(
             glBindFramebuffer(GL_FRAMEBUFFER,sampleFbo)
             glUniform1f(glGetUniformLocation(program,"videoScale"),(cinema.height+VIDEO_GUARD).toFloat()/cinema.height)
             glUniform1i(glGetUniformLocation(program,"lightPacking"),packedMode)
-            draw(6,10,10)
+            draw(6,EDGE_GRID,EDGE_GRID)
             glActiveTexture(GL_TEXTURE1)
-            glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,10,10)
+            glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,EDGE_GRID,EDGE_GRID)
             glActiveTexture(GL_TEXTURE0)
             glBindFramebuffer(GL_FRAMEBUFFER,0)
             repeat(eyes) { eye ->

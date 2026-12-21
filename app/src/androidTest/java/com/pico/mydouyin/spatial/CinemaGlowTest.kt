@@ -67,6 +67,59 @@ class CinemaGlowTest {
             }
         }
     }
+
+    @Test fun perimeterColorsRadiateOutward() {
+        val assets=InstrumentationRegistry.getInstrumentation().targetContext.assets
+        val frame=CinemaFrame.fit(512,384,4f/3)
+        val reader=ImageReader.newInstance(512,frame.totalHeight,PixelFormat.RGBA_8888,3)
+        val started=CountDownLatch(1)
+        val ended=CountDownLatch(1)
+        var input:Surface?=null
+        val renderer=StereoRenderer(assets,reader.surface,{ input=it; started.countDown() },
+            { started.countDown() },8,frame,{VideoColor.SDR})
+        try {
+            renderer.adjust(EyeCorrection(glow=.85f))
+            renderer.start()
+            check(started.await(8,TimeUnit.SECONDS))
+            val surface=checkNotNull(input)
+            val canvas=surface.lockCanvas(null)
+            // Neutral center with distinct pigments along all 4 edges.
+            canvas.drawColor(android.graphics.Color.rgb(60,60,60))
+            val paint=android.graphics.Paint()
+            paint.color=android.graphics.Color.rgb(240,30,30)
+            canvas.drawRect(0f,0f,512f,48f,paint) // top = red
+            paint.color=android.graphics.Color.rgb(30,60,240)
+            canvas.drawRect(0f,336f,512f,384f,paint) // bottom = blue
+            paint.color=android.graphics.Color.rgb(30,220,60)
+            canvas.drawRect(0f,48f,64f,336f,paint) // left = green
+            paint.color=android.graphics.Color.rgb(240,220,30)
+            canvas.drawRect(448f,48f,512f,336f,paint) // right = yellow
+            surface.unlockCanvasAndPost(canvas)
+            var image=reader.acquireLatestImage()
+            for(i in 1..100) {
+                if(image!=null) break
+                Thread.sleep(30)
+                image=reader.acquireLatestImage()
+            }
+            checkNotNull(image).use { img ->
+                val plane=img.planes.first()
+                fun ch(x:Int,y:Int,c:Int)=plane.buffer.get(y*plane.rowStride+x*plane.pixelStride+c).toInt() and 255
+                // ImageReader row 0 is the top of the light atlas (GL uv.y=1 -> top edge of video).
+                val topR=ch(192,119,0); val topB=ch(192,119,2)
+                val botR=ch(192,265,0); val botB=ch(192,265,2)
+                val leftG=ch(115,192,1); val leftR=ch(115,192,0)
+                val rightR=ch(269,192,0); val rightB=ch(269,192,2)
+                check(topR>topB+40) { "top glow should be red: r=$topR b=$topB" }
+                check(botB>botR+40) { "bottom glow should be blue: r=$botR b=$botB" }
+                check(leftG>leftR+40) { "left glow should be green: r=$leftR g=$leftG" }
+                check(rightR>rightB+40) { "right glow should be yellow: r=$rightR b=$rightB" }
+            }
+        } finally {
+            renderer.close { ended.countDown() }
+            ended.await(4,TimeUnit.SECONDS)
+            reader.close()
+        }
+    }
 }
 
 
