@@ -35,6 +35,7 @@ internal object ProjectionStage {
     val recent=android.util.LruCache<String,ViewSpec>(24)
     var active by mutableStateOf(false)
     var currentPanels:CinemaPanels?=null
+    var requestExit:(()->Unit)?=null
     var cinemaEntry=false
     var automaticEntry=false
     suspend fun enter(nav:SpatialNavigator,cinema:Boolean=false,automatic:Boolean=false):Boolean {
@@ -284,6 +285,7 @@ internal fun ProjectionScreen() {
     val exit:()->Unit={ scope.launch { nav.closeStage() }; Unit }
     DisposableEffect(Unit) {
         ProjectionStage.currentPanels=sides
+        ProjectionStage.requestExit=exit
         ProjectionStage.active=true
         val hidden=mutableListOf<Pair<String,String?>>()
         fun hide(id:String,tag:String?) {
@@ -297,6 +299,7 @@ internal fun ProjectionScreen() {
             displayed.clear()
             hidden.forEach { (id,tag) -> runCatching { nav.restoreWindowContainer(id,tag) } }
             ProjectionStage.currentPanels=null
+            ProjectionStage.requestExit=null
             ProjectionStage.active=false
             root.destroy()
 
