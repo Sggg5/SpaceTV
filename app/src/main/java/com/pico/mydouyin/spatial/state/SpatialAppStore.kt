@@ -228,6 +228,8 @@ object SpatialAppStore {
     var isDrawerWindowOpen by mutableStateOf(false)
     var isCinemaStageOpen by mutableStateOf(false)
     var cinemaBackdropMode by mutableStateOf(CinemaBackdropMode.DARK_THEATER)
+    var nightMode by mutableStateOf(false)
+        private set
 
     var toastMessage by mutableStateOf<String?>(null)
         private set
@@ -243,6 +245,7 @@ object SpatialAppStore {
         if (initStarted) return
         initStarted = true
         appContext = context.applicationContext
+        nightMode = context.getSharedPreferences("projection", Context.MODE_PRIVATE).getBoolean("nightMode", false)
         playbackEngine = SpatialPlaybackEngine(
             context = context.applicationContext,
             scope = scope,
@@ -279,6 +282,12 @@ object SpatialAppStore {
     fun trimMemory(level: Int) {
         CoreRuntime.trimMemory(level)
         CoreImageLoader.clear()
+    }
+
+    fun toggleNightMode() {
+        nightMode = !nightMode
+        appContext?.getSharedPreferences("projection", Context.MODE_PRIVATE)
+            ?.edit()?.putBoolean("nightMode", nightMode)?.apply()
     }
 
     fun showToast(msg: String) {

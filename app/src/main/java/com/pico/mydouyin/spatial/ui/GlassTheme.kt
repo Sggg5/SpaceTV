@@ -35,7 +35,10 @@ private val glassColors = defaultColorScheme(
 
 @Composable
 internal fun GlassTheme(content: @Composable () -> Unit) {
-    PicoTheme(colorScheme = glassColors) { content() }
+    val dark = com.pico.mydouyin.spatial.state.SpatialAppStore.nightMode
+    CompositionLocalProvider(cinema provides dark) {
+        PicoTheme(colorScheme = if (dark) darkColors else glassColors) { content() }
+    }
 }
 
 private val cinema = staticCompositionLocalOf { false }

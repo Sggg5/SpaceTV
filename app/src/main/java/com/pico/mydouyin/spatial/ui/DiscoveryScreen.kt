@@ -251,7 +251,7 @@ private fun DiscoveryHeader(
                     Text(
                         text = "正在播放：$currentTitle",
                         style = PicoTheme.typography.bodySmall,
-                        color = Color(0xFF00569B),
+                        color = if (SpatialAppStore.nightMode) Color(0xFF9ACDFF) else Color(0xFF00569B),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -263,11 +263,14 @@ private fun DiscoveryHeader(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            SourceChoice(if (SpatialAppStore.nightMode) "夜间 · 开" else "夜间模式", SpatialAppStore.nightMode) {
+                SpatialAppStore.toggleNightMode()
+            }
             IconButton(onClick = { SpatialAppStore.selectPrimaryTab(PrimaryTab.SEARCH) }, size = IconButtonDefaults.Small) {
                 Icon(
                     painter = painterResource(R.drawable.ic_tab_search),
                     contentDescription = "搜索",
-                    tint = if (selectedTab == PrimaryTab.SEARCH) Color(0xFF00569B) else GlassInk,
+                    tint = if (selectedTab == PrimaryTab.SEARCH) (if (SpatialAppStore.nightMode) Color(0xFF9ACDFF) else Color(0xFF00569B)) else GlassInk,
                 )
             }
             IconButton(onClick = onRefresh, size = IconButtonDefaults.Small) {
