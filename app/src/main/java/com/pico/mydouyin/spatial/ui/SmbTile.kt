@@ -56,14 +56,14 @@ internal suspend fun smbCover(host:SmbLocation,entry:SmbLocation.Entry):android.
                     file.openRandomAccess("r").use { reader ->
                         val length=reader.length()
                         val source=object:MediaDataSource() {
-                            var budget=4*1024*1024
+                            var budget=16*1024*1024
                             override fun getSize()=length
                             override fun close() {}
                             @Synchronized override fun readAt(pos:Long,b:ByteArray,start:Int,n:Int):Int {
                                 if(!job.isActive || pos<0 || pos>=length || budget<=0) return -1
                                 return try {
                                     reader.seek(pos)
-                                    val count=reader.read(b,start,minOf(n,budget,65536))
+                                    val count=reader.read(b,start,minOf(n,budget,262144))
                                     if(count>0) budget-=count
                                     count
                                 } catch(e:Exception) { -1 }
@@ -71,8 +71,14 @@ internal suspend fun smbCover(host:SmbLocation,entry:SmbLocation.Entry):android.
                         }
                         MediaMetadataRetriever().use { retriever ->
                             retriever.setDataSource(source)
-                            retriever.getScaledFrameAtTime(1_000_000,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,384,216)
-                                ?.also { covers.put(entry,it) }
+                            val frame=runCatching {
+                                retriever.getScaledFrameAtTime(1_000_000,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,384,216)
+                            }.getOrNull() ?: runCatching {
+                                retriever.getScaledFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,384,216)
+                            }.getOrNull() ?: runCatching {
+                                retriever.getScaledFrameAtTime(-1,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,384,216)
+                            }.getOrNull()
+                            frame?.also { covers.put(entry,it) }
                         }
                     }
                 }
@@ -99,7 +105,10 @@ internal fun SmbTile(
             delay(150)
             try { value=smbCover(host,entry) }
             catch(e:CancellationException) { throw e }
-            catch(_:Exception) { value=null }
+            catch(e:Exception) {
+                android.util.Log.w("SmbTile","smbCover failed for ${entry.path}: ${e.javaClass.simpleName}: ${e.message}")
+                value=null
+            }
         }
     }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(GlassButton)
