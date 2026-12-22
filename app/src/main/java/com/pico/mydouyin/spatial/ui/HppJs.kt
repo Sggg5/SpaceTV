@@ -47,6 +47,7 @@ object HppJs {
         } }
         when(p.optString("method","GET").uppercase()) {
             "GET" -> Unit
+            "HEAD" -> builder.head()
             "POST" -> {
                 val form=p.optJSONObject("body")?.optJSONObject("form")
                 if(form!=null) builder.post(FormBody.Builder().apply {
@@ -56,14 +57,17 @@ object HppJs {
                     builder.post(p.optString("body","").toRequestBody(type.toMediaType()))
                 }
             }
-            else -> error("仅支持 GET / POST")
+            else -> error("仅支持 GET / HEAD / POST")
         }
         return http.newCall(builder.build()).execute().use { r ->
-            val source = checkNotNull(r.body).source()
-            require(!source.request(MAX+1)) { "响应超过 2 MiB" }
+            val data = if (r.request.method.equals("HEAD", ignoreCase = true)) "" else {
+                val source = checkNotNull(r.body).source()
+                require(!source.request(MAX+1)) { "响应超过 2 MiB" }
+                source.readUtf8()
+            }
             JSONObject().put("ok",r.isSuccessful).put("status",r.code).put("url",r.request.url.toString())
                 .put("headers",JSONObject(r.headers.associate { it.first.lowercase() to it.second }))
-                .put("data",source.readUtf8())
+                .put("data",data)
         }
     }
 
