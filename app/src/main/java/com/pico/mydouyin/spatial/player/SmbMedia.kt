@@ -32,7 +32,7 @@ internal class SmbLocation(address:String) {
         val auth = if(path.isEmpty()) ctx.withAnonymousCredentials() else ctx.withGuestCredentials()
         return SmbFile("smb://$host/$path",auth)
     }
-    fun list(path:String,metadata:Boolean=false,subtitlesOnly:Boolean=false):List<Entry> {
+    fun list(path:String,metadata:Boolean=false,subtitlesOnly:Boolean=false,imagesOnly:Boolean=false):List<Entry> {
         val ctx=connect()
         try {
             return file(ctx,if(path.isEmpty()) "" else "$path/").use { dir ->
@@ -40,9 +40,12 @@ internal class SmbLocation(address:String) {
                     val name=it.name.trimEnd('/')
                     if (!validName(name) || (path.isEmpty() && name.endsWith("$"))) return@mapNotNull null
                     val folder=it.name.endsWith('/')
-                    if (subtitlesOnly) {
-                        if (folder || name.substringAfterLast('.',"").lowercase() !in SubtitleMatch.extensions) return@mapNotNull null
-                    } else if (!folder && !(metadata && name.endsWith(".nfo",true)) && name.substringAfterLast('.',"").lowercase() !in extensions) return@mapNotNull null
+                    val ext=name.substringAfterLast('.',"").lowercase()
+                    if (imagesOnly) {
+                        if (folder || ext !in imageExtensions) return@mapNotNull null
+                    } else if (subtitlesOnly) {
+                        if (folder || ext !in SubtitleMatch.extensions) return@mapNotNull null
+                    } else if (!folder && !(metadata && name.endsWith(".nfo",true)) && ext !in extensions) return@mapNotNull null
                     Entry(name,folder,if(path.isEmpty()) name else "$path/$name")
                 }}.sortedWith(compareBy<Entry>({!it.folder},{it.name.lowercase()}))
             }
@@ -51,6 +54,7 @@ internal class SmbLocation(address:String) {
     class Entry(val name:String,val folder:Boolean,val path:String)
     companion object {
         val extensions="mp4 m4v mov mkv webm ts m2ts mts mpg mpeg flv 3gp avi".split(' ').toSet()
+        val imageExtensions=setOf("jpg","jpeg","png","webp")
     }
 }
 

@@ -23,7 +23,66 @@ import kotlinx.coroutines.sync.withPermit
 private val slots=Semaphore(2)
 private val covers=android.util.LruCache<SmbLocation.Entry,android.graphics.Bitmap>(48)
 private val httpCovers=android.util.LruCache<String,android.graphics.Bitmap>(96)
+private val folderImages=android.util.LruCache<String,List<SmbLocation.Entry>>(64)
 private val coverSlots=Semaphore(4)
+private val partSuffix=Regex("(?i)(?:[-_. ](?:cd|disc|disk|part|pt)?[a-d0-9]{1,2})$")
+
+private fun pickSidecarCover(entry:SmbLocation.Entry,images:List<SmbLocation.Entry>):SmbLocation.Entry? {
+    if(images.isEmpty()) return null
+    val byStem=images.associateBy { it.name.substringBeforeLast('.').lowercase() }
+    if(entry.folder) {
+        val dir=entry.name.lowercase()
+        val candidates=listOf(
+            "$dir-thumb","$dir-fanart","$dir-poster",dir,
+            "thumb","fanart","poster","cover","folder"
+        )
+        for(c in candidates) byStem[c]?.let { return it }
+        return images.firstOrNull { it.name.contains("thumb",true) }
+            ?: images.firstOrNull { it.name.contains("fanart",true) }
+            ?: images.firstOrNull { it.name.contains("poster",true) }
+            ?: images.firstOrNull { it.name.contains("cover",true) }
+    }
+    val stem=entry.name.substringBeforeLast('.').lowercase()
+    val base=stem.replace(partSuffix,"").takeIf { it.length>=3 }
+    val dir=entry.path.substringBeforeLast('/',"").substringAfterLast('/').lowercase()
+    val candidates=buildList {
+        addAll(listOf("$stem-thumb","$stem-fanart","$stem-poster",stem))
+        if(base!=null && base!=stem) addAll(listOf("$base-thumb","$base-fanart","$base-poster",base))
+        if(dir.isNotEmpty()) addAll(listOf("$dir-thumb","$dir-fanart","$dir-poster",dir))
+        addAll(listOf("thumb","fanart","poster","cover","folder"))
+    }
+    for(c in candidates) byStem[c]?.let { return it }
+    return null
+}
+
+private suspend fun smbSidecarCover(host:SmbLocation,entry:SmbLocation.Entry):android.graphics.Bitmap? =
+    coverSlots.withPermit {
+        withContext(Dispatchers.IO) {
+            val dir=if(entry.folder) entry.path else entry.path.substringBeforeLast('/',"")
+            if(dir.isEmpty()) return@withContext null
+            val cacheKey=host.host+"/"+dir
+            val images=folderImages.get(cacheKey) ?: runCatching {
+                host.list(dir,imagesOnly=true)
+            }.getOrDefault(emptyList()).also { folderImages.put(cacheKey,it) }
+            val hit=pickSidecarCover(entry,images) ?: return@withContext null
+            val ctx=host.connect()
+            try {
+                host.file(ctx,hit.path).use { file ->
+                    file.openInputStream().use { stream ->
+                        val bytes=stream.readBytes()
+                        if(bytes.isEmpty()) return@withContext null
+                        val opts=android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds=true }
+                        android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)
+                        var sample=1
+                        while(opts.outWidth/sample>960 || opts.outHeight/sample>960) sample*=2
+                        val decodeOpts=android.graphics.BitmapFactory.Options().apply { inSampleSize=sample }
+                        android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,decodeOpts)
+                            ?.also { covers.put(entry,it) }
+                    }
+                }
+            } finally { ctx.close() }
+        }
+    }
 
 internal suspend fun httpCover(url:String,auth:String?):android.graphics.Bitmap? =
     httpCovers.get(url) ?: coverSlots.withPermit {
@@ -46,8 +105,11 @@ internal suspend fun httpCover(url:String,auth:String?):android.graphics.Bitmap?
         }
     }
 
-internal suspend fun smbCover(host:SmbLocation,entry:SmbLocation.Entry):android.graphics.Bitmap? =
-    covers.get(entry) ?: slots.withPermit {
+internal suspend fun smbCover(host:SmbLocation,entry:SmbLocation.Entry):android.graphics.Bitmap? {
+    covers.get(entry)?.let { return it }
+    runCatching { smbSidecarCover(host,entry) }.getOrNull()?.let { return it }
+    if(entry.folder) return null
+    return slots.withPermit {
         withContext(Dispatchers.IO) {
             val job=currentCoroutineContext().job
             val ctx=host.connect()
@@ -85,6 +147,7 @@ internal suspend fun smbCover(host:SmbLocation,entry:SmbLocation.Entry):android.
             } finally { ctx.close() }
         }
     }
+}
 
 @Composable
 internal fun SmbTile(
@@ -101,8 +164,8 @@ internal fun SmbTile(
             try { value=httpCover(coverUrl,coverAuth) }
             catch(e:CancellationException) { throw e }
             catch(_:Exception) { value=null }
-        } else if(host!=null && entry!=null && !entry.folder) {
-            delay(150)
+        } else if(host!=null && entry!=null) {
+            delay(if(entry.folder) 80 else 150)
             try { value=smbCover(host,entry) }
             catch(e:CancellationException) { throw e }
             catch(e:Exception) {
