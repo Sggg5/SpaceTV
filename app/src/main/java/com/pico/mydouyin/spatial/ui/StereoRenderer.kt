@@ -69,6 +69,9 @@ internal class StereoRenderer(
         .asFloatBuffer().apply { put(floatArrayOf(-1f,-1f, 1f,-1f, -1f,1f, 1f,1f)); rewind() }
     private val pixels = ByteBuffer.allocateDirect(N * 4)
     private val map = ByteBuffer.allocateDirect(N)
+    private val cropGrid = ByteBuffer.allocateDirect(EDGE_GRID * EDGE_GRID * 4)
+    private var lastCropMs = 0L
+    private val crop = floatArrayOf(0f, 0f, 1f, 1f)
     private var newest = 1
     private var depthTime = 0L
     private var frameId = 0L
@@ -418,6 +421,35 @@ internal class StereoRenderer(
             uniform int glowStyle;
             uniform int lightPacking;
             uniform float videoScale;
+            uniform float depthScale;
+            uniform int fitOutlines;
+            uniform vec4 cropRect;
+            float readDepth(vec2 uvD){
+                float z=texture2D(depthMap,uvD).r;
+                if(phase<1.) z=mix(texture2D(previousMap,uvD).r,z,phase);
+                return z;
+            }
+            float fitDepth(vec2 uvD){
+                float z0=readDepth(uvD);
+                if(fitOutlines==0) return z0;
+                // Joint bilateral outline fitting (inspired by Thru3D Fit outlines):
+                // weights neighboring depth taps by color similarity so 3D edges snap tightly
+                // to real foreground silhouettes instead of bleeding into backgrounds.
+                vec3 c0=texture2D(video,(transform*vec4(uvD,0.,1.)).xy).rgb;
+                float sum=z0*1.4;
+                float wt=1.4;
+                vec2 step=vec2(.012);
+                for(int i=0;i<4;i++){
+                    vec2 off=i==0 ? vec2(step.x,0.) : (i==1 ? vec2(-step.x,0.) : (i==2 ? vec2(0.,step.y) : vec2(0.,-step.y)));
+                    vec2 qd=clamp(uvD+off,vec2(.005),vec2(.995));
+                    vec3 ci=texture2D(video,(transform*vec4(qd,0.,1.)).xy).rgb;
+                    vec3 dc=ci-c0;
+                    float w=exp(-dot(dc,dc)/.018);
+                    sum+=readDepth(qd)*w;
+                    wt+=w;
+                }
+                return sum/wt;
+            }
             // q is measured in screen half-extents. Sample the actual perimeter
             // pigments at the closest screen edge and radiate them outward.
             // Smooth C-infinity ambient field inspired by XRDROID/Vision spatial players:
@@ -609,9 +641,10 @@ internal class StereoRenderer(
                 if(mode==8 || mode==9 || mode==10) movieUV.y=min(1.,uv.y*videoScale);
                 vec2 p=movieUV;
                 if(mode==6){
+                    vec2 cp=mix(cropRect.xy,cropRect.zw,p);
                     vec3 avg=vec3(0.);
                     for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++){
-                        vec2 q=clamp(p+vec2(float(i),float(j))*(.33/32.),0.,1.);
+                        vec2 q=clamp(cp+vec2(float(i),float(j))*(.33/32.),0.,1.);
                         if(lightPacking==9) q.x*=.5;
                         if(lightPacking==10) q.y=.5+.5*q.y;
                         avg+=texture2D(video,(transform*vec4(q,0.,1.)).xy).rgb;
@@ -654,6 +687,7 @@ internal class StereoRenderer(
                     vec2 lo=origin+.5*pixel;
                     vec2 hi=origin+extent-.5*pixel;
                     p=origin+local*extent;
+                    if(mode==8) p=mix(cropRect.xy,cropRect.zw,p);
                     vec4 color=readEye(p,lo,hi);
                     color.rgb=applyEnhance(p,lo,hi,color.rgb);
                     color.rgb=displayRGB(color.rgb);
@@ -670,13 +704,11 @@ internal class StereoRenderer(
                     float eye=uv.x<0.5 ? -1.0 : 1.0;
                     p.x=fract(uv.x*2.0);
                     if(mode==2){
-                        // Sample a continuous field, independent of the colour of individual strokes.
-                        float z=texture2D(depthMap,p).r;
-                        if(phase<1.) z=mix(texture2D(previousMap,p).r,z,phase);
+                        float z=fitDepth(p);
                         float edge=smoothstep(0.,0.05,min(p.x,1.-p.x));
                         // Bottom subtitles and top station labels stay at screen depth.
                         float safe=smoothstep(0.21,0.32,p.y)*smoothstep(0.10,0.19,1.-p.y);
-                        p.x+=eye*(z-0.5)*0.007*edge*safe;
+                        p.x+=eye*(z-0.5)*0.007*depthScale*edge*safe;
                     }
                 }
                 gl_FragColor=vec4(displayRGB(texture2D(video,(transform*vec4(p,0.,1.)).xy).rgb),1.);
@@ -740,6 +772,43 @@ internal class StereoRenderer(
         }
         decoder = Surface(source)
         check(glGetError() == GL_NO_ERROR)
+    }
+
+    private fun updateAutoCrop() {
+        fun isBlackRow(y:Int):Boolean {
+            var dark=0
+            for(x in 0 until EDGE_GRID) {
+                val idx=(y*EDGE_GRID+x)*4
+                val r=cropGrid.get(idx).toInt() and 255
+                val g=cropGrid.get(idx+1).toInt() and 255
+                val b=cropGrid.get(idx+2).toInt() and 255
+                if(maxOf(r,g,b)<20) dark++
+            }
+            return dark>=EDGE_GRID*9/10
+        }
+        fun isBlackCol(x:Int):Boolean {
+            var dark=0
+            for(y in 0 until EDGE_GRID) {
+                val idx=(y*EDGE_GRID+x)*4
+                val r=cropGrid.get(idx).toInt() and 255
+                val g=cropGrid.get(idx+1).toInt() and 255
+                val b=cropGrid.get(idx+2).toInt() and 255
+                if(maxOf(r,g,b)<20) dark++
+            }
+            return dark>=EDGE_GRID*9/10
+        }
+        val maxBar=7 // ~22% max per edge so dark night scenes never over-crop
+        var loY=0; while(loY<maxBar && isBlackRow(loY)) loY++
+        var hiY=0; while(hiY<maxBar && isBlackRow(EDGE_GRID-1-hiY)) hiY++
+        var loX=0; while(loX<maxBar && isBlackCol(loX)) loX++
+        var hiX=0; while(hiX<maxBar && isBlackCol(EDGE_GRID-1-hiX)) hiX++
+        val target=floatArrayOf(
+            loX.toFloat()/EDGE_GRID,
+            loY.toFloat()/EDGE_GRID,
+            1f-hiX.toFloat()/EDGE_GRID,
+            1f-hiY.toFloat()/EDGE_GRID
+        )
+        for(i in 0..3) crop[i]+=(target[i]-crop[i])*.30f
     }
 
     private fun render(sample: Boolean, forceDirect: Boolean = false) {
@@ -837,6 +906,12 @@ internal class StereoRenderer(
             }
         }
         glUniform1f(glGetUniformLocation(program,"phase"),((now-depthTime)/72f).coerceIn(0f,1f))
+        glUniform1f(glGetUniformLocation(program,"depthScale"),correction.aiDepth.coerceIn(.25f,2.5f))
+        glUniform1i(glGetUniformLocation(program,"fitOutlines"),if(correction.fitOutlines) 1 else 0)
+        if(!correction.autoCrop) {
+            crop[0]=0f; crop[1]=0f; crop[2]=1f; crop[3]=1f
+        }
+        glUniform4f(glGetUniformLocation(program,"cropRect"),crop[0],crop[1],crop[2],crop[3])
         if(cinema!=null) {
             val eyes=if(packedMode==9 || packedMode==10) 2 else 1
             check(outputWidth==cinema.width*eyes && outputHeight==cinema.totalHeight)
@@ -846,6 +921,16 @@ internal class StereoRenderer(
             glBindFramebuffer(GL_FRAMEBUFFER,sampleFbo)
             glUniform1f(glGetUniformLocation(program,"videoScale"),(cinema.height+VIDEO_GUARD).toFloat()/cinema.height)
             glUniform1i(glGetUniformLocation(program,"lightPacking"),packedMode)
+            // Always capture uncropped grid once when probing black bars, otherwise use active crop.
+            if(correction.autoCrop && now-lastCropMs>=450L) {
+                lastCropMs=now
+                glUniform4f(glGetUniformLocation(program,"cropRect"),0f,0f,1f,1f)
+                draw(6,EDGE_GRID,EDGE_GRID)
+                cropGrid.rewind()
+                glReadPixels(0,0,EDGE_GRID,EDGE_GRID,GL_RGBA,GL_UNSIGNED_BYTE,cropGrid)
+                updateAutoCrop()
+                glUniform4f(glGetUniformLocation(program,"cropRect"),crop[0],crop[1],crop[2],crop[3])
+            }
             draw(6,EDGE_GRID,EDGE_GRID)
             glActiveTexture(GL_TEXTURE1)
             glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,EDGE_GRID,EDGE_GRID)
