@@ -7,11 +7,13 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
-    <queries><package android:name="com.picoxr.videoplayer" /></queries>
+    <queries>
+        <package android:name="com.picoxr.videoplayer"/>
+    </queries>
     <application
         android:allowBackup="false"
-        android:enableOnBackInvokedCallback="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="false"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_spatial_launcher"
         android:label="@string/app_name"
@@ -22,7 +24,9 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.PicoMyDouyinSpatialTheme"
         tools:targetApi="31">
-        <activity android:name=".ui.LibraryPicker" android:exported="false" />
+        <activity
+            android:exported="false"
+            android:name=".ui.LibraryPicker" />
         <activity
             android:exported="true"
             android:launchMode="singleTask"
@@ -68,6 +72,3 @@
             android:resource="@array/icon_sdf_list" />
     </application>
 </manifest>
-
-
-
