@@ -1,0 +1,47 @@
+app:
+  id: "7722101603796434984"
+  name: "空间TV"
+  slogan: "原生空间影音播放器，支持氛围光晕、VR180投影、SMB网盘与离线字幕超分"
+  description: "空间TV（SpaceTV）是一款基于 PICO Spatial SDK 6.3.4 原生开发的多源空间影音播放器，兼顾大屏氛围观影与局域网/网盘媒体播放体验。
+
+
+    主要功能：
+
+    - 氛围影院与沉浸投影：360° 椭圆高斯氛围光晕与字幕保护羽化圆角，支持 VR180、360°、鱼眼、曲面与平面投影，支持 2D 转 3D（原生立体转换 / AI 深度转换，连续播放自动继承）。
+
+    - 舒适空间交互：按住扳机（260ms 防误触延迟）拖拽视角与扭转手腕倾斜（Roll），配合摇杆缩放、平移与转向；手柄 B 键分层返回（沉浸回退、主窗口双击退出）。
+
+    - 多源与本地播放：支持 SMB 2/3（局域网自动发现及同目录 thumb/fanart/poster 封面）、DLNA、夸克网盘、资料库及 HPP 1 视频源。
+
+    - 画质增强与离线字幕：内置 CAS、SGSR 1、Anime4K 实时 OpenGL ES 超分，支持 QuickSRNetSmall AI 超分、RIFE v4.6 Vulkan 补帧与 SenseVoice 离线字幕翻译。
+
+    - 夜间模式：一键切换深色毛玻璃主题，全窗口同步生效并自动记忆。"
+  tags:
+    - vibelab_server_vibe_app_tag_media_entertainment
+  category: application
+  icon: assets/icon.jpg
+  landscape: assets/landscape.png
+  detail_images:
+    - assets/detail-1.png
+    - assets/detail-2.png
+    - assets/detail-3.png
+    - assets/detail-4.png
+  videos: []
+
+version:
+  name: "0.3.18-spatial"
+  notes: "首个 GitHub 提交版本（0.3.18-spatial）：完成 PICO Spatial OS 原生多窗口与沉浸影院体验，支持椭圆高斯氛围光晕与字幕保护羽化、手柄防误触拖拽与 Roll 倾斜调节、B 键分层返回、SMB 本地封面读取、连播自动切下一条与转 3D 状态继承，以及全局深色毛玻璃夜间模式。"
+  contact_email: ""
+  review_notes: ""
+
+build:
+  repo_url: "https://github.com/Sggg5/SpaceTV"
+  repo_visibility: public
+  commit_sha: "e2d4596997fc6f5bb80c239be5d300820ea0597b"
+  tech_stack: android_spatial
+  ai_tool: custom
+  ai_model: "Gemini"
+  features:
+    - controller_support
+    - mixed_reality
+  teammates: []

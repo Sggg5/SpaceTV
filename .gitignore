@@ -3,6 +3,9 @@
 .kotlin/
 build/
 
+# VibeLab local-only upload assets
+/assets/
+
 # Tool-generated reports
 performance-check/
 
@@ -36,3 +39,4 @@ google-services.json
 
 # Android Profiling
 *.hprof
+.vibelab/
