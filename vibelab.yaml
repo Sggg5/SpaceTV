@@ -37,7 +37,7 @@ version:
 build:
   repo_url: "https://github.com/Sggg5/SpaceTV"
   repo_visibility: public
-  commit_sha: "0c13ebfed14b925a40bad84aaf92b642de1721af"
+  commit_sha: "61cae5680fca040fecc271a0e7fe6f2ea5f59af0"
   tech_stack: android_spatial
   ai_tool: custom
   ai_model: "Gemini"
