@@ -1,4 +1,4 @@
-app:
+﻿app:
   id: "7722101603796434984"
   name: "空间TV"
   slogan: "原生空间影音播放器，支持氛围光晕、VR180投影、SMB网盘与离线字幕超分"
@@ -37,7 +37,7 @@ version:
 build:
   repo_url: "https://github.com/Sggg5/SpaceTV"
   repo_visibility: public
-  commit_sha: "e2d4596997fc6f5bb80c239be5d300820ea0597b"
+  commit_sha: "0c13ebfed14b925a40bad84aaf92b642de1721af"
   tech_stack: android_spatial
   ai_tool: custom
   ai_model: "Gemini"
