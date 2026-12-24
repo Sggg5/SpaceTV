@@ -141,10 +141,53 @@ internal fun LibraryWorkbench(refresh:Int,onPlay:(MediaCard,List<MediaCard>)->Un
             "DLNA" -> DlnaBrowser(refresh,onPlay)
             "SMB" -> SmbWorkbench(refresh,::add,onPlay)
             "本地" -> {
-                Text("选择头显上的影片文件夹，包含子目录。仅读取视频和 NFO 资料。",color=GlassInk)
-                SourceChoice("选择文件夹",true) {
-                    runCatching { c.startActivity(Intent(c,LibraryPicker::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        .onFailure { index.notice="无法打开系统文件夹选择器" }
+                val permTick=LibraryPicker.permissionResult.value
+                var hasPerm by remember(permTick) { mutableStateOf(LibraryPicker.hasMediaPermission(c)) }
+                var localVideos by remember { mutableStateOf<List<Film>>(emptyList()) }
+                var localLoading by remember { mutableStateOf(false) }
+                var localScanTick by remember { mutableIntStateOf(0) }
+                LaunchedEffect(hasPerm,permTick,localScanTick,refresh) {
+                    if(hasPerm) {
+                        localLoading=true
+                        localVideos=LibraryFiles.scanMediaStore(c)
+                        localLoading=false
+                    }
+                }
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    if(!hasPerm) {
+                        SourceChoice("授权读取头显视频",true) {
+                            runCatching {
+                                c.startActivity(Intent(c,LibraryPicker::class.java)
+                                    .putExtra(LibraryPicker.EXTRA_REQUEST_MEDIA,true)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }.onFailure { index.notice="无法请求存储权限" }
+                        }
+                    } else {
+                        SourceChoice("刷新本地视频",true) { localScanTick++ }
+                    }
+                    SourceChoice("选择文件夹") {
+                        runCatching { c.startActivity(Intent(c,LibraryPicker::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            .onFailure { index.notice="无法打开系统文件夹选择器" }
+                    }
+                }
+                when {
+                    !hasPerm -> Text("授权后可直接浏览并播放头显里的所有视频（Movies / Download / DCIM 等），也可点「选择文件夹」导入含 NFO 的目录。",color=GlassSecondary)
+                    localLoading -> Text("正在读取头显本地视频…",color=GlassSecondary)
+                    localVideos.isEmpty() -> Text("未在头显媒体库中找到视频文件，请确认文件已放入 Movies / Download 等目录。",color=GlassSecondary)
+                    else -> {
+                        val cards=remember(localVideos) { localVideos.map(LibraryPlayback::card) }
+                        LazyColumn(modifier=Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                            itemsIndexed(localVideos,key={_,f->f.key}) { i,film ->
+                                Row(Modifier.fillMaxWidth().background(GlassButton,RoundedCornerShape(14.dp))
+                                    .clickable { onPlay(cards[i],cards) }.padding(12.dp)) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(film.title,color=GlassInk,maxLines=1)
+                                        if(film.tags.isNotBlank()) Text(film.tags,color=GlassSecondary,maxLines=1)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             "网盘" -> DriveBrowser(address,{ address=it },refresh,::add,onPlay)

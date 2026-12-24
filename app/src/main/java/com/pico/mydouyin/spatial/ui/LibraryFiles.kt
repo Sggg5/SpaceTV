@@ -1,11 +1,16 @@
 package com.pico.mydouyin.spatial.ui
 
 import android.app.Activity
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.DocumentsContract as Docs
+import android.provider.MediaStore
+import androidx.core.content.ContextCompat
 import androidx.compose.runtime.mutableStateOf
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
@@ -22,20 +27,48 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.xml.parsers.DocumentBuilderFactory
 
 class LibraryPicker : Activity() {
-    companion object { internal val result=mutableStateOf<String?>(null) }
+    companion object {
+        internal val result=mutableStateOf<String?>(null)
+        internal val permissionResult=mutableStateOf(0)
+        const val EXTRA_REQUEST_MEDIA="request_media"
+        fun hasMediaPermission(ctx:Context):Boolean {
+            val perms=if(Build.VERSION.SDK_INT>=33) listOf(android.Manifest.permission.READ_MEDIA_VIDEO)
+                else listOf(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+            if(perms.all { ContextCompat.checkSelfPermission(ctx,it)==PackageManager.PERMISSION_GRANTED }) return true
+            return Build.VERSION.SDK_INT>=34 &&
+                ContextCompat.checkSelfPermission(ctx,android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)==PackageManager.PERMISSION_GRANTED
+        }
+    }
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
         if(state==null) try {
-            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),1)
+            if(intent.getBooleanExtra(EXTRA_REQUEST_MEDIA,false)) {
+                val req=if(Build.VERSION.SDK_INT>=34) arrayOf(
+                    android.Manifest.permission.READ_MEDIA_VIDEO,
+                    android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+                ) else if(Build.VERSION.SDK_INT>=33) arrayOf(android.Manifest.permission.READ_MEDIA_VIDEO)
+                else arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+                requestPermissions(req,2)
+            } else {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                ),1)
+            }
         } catch(_:Exception) { result.value=""; finish() }
+    }
+    override fun onRequestPermissionsResult(code:Int,permissions:Array<out String>,grantResults:IntArray) {
+        super.onRequestPermissionsResult(code,permissions,grantResults)
+        permissionResult.value++
+        finish()
     }
     override fun onActivityResult(code:Int,status:Int,data:Intent?) {
         super.onActivityResult(code,status,data)
         val uri=data?.data
-        if(status==RESULT_OK && uri!=null) result.value=try {
-            contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            uri.toString()
-        } catch(_:Exception) { "" }
+        if(status==RESULT_OK && uri!=null) {
+            // Keep the granted session URI even when a provider refuses persistable permissions.
+            runCatching { contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            result.value=uri.toString()
+        }
         finish()
     }
 }
@@ -139,6 +172,38 @@ internal object LibraryFiles {
         }
         return fields("title").firstOrNull().orEmpty() to
             (fields("num")+fields("year")+names+fields("studio")+fields("genre")+fields("tag")).distinct().joinToString(" · ").take(1024)
+    }
+    suspend fun scanMediaStore(ctx:Context):List<Film> = withContext(Dispatchers.IO) {
+        val collection=MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        val cols=arrayOf(
+            MediaStore.Video.Media._ID,
+            MediaStore.Video.Media.DISPLAY_NAME,
+            MediaStore.Video.Media.RELATIVE_PATH,
+            MediaStore.Video.Media.WIDTH,
+            MediaStore.Video.Media.HEIGHT
+        )
+        runCatching {
+            ctx.contentResolver.query(collection,cols,null,null,"${MediaStore.Video.Media.DATE_MODIFIED} DESC")?.use { c ->
+                val idIdx=c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+                val nameIdx=c.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
+                val pathIdx=c.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH)
+                val wIdx=c.getColumnIndex(MediaStore.Video.Media.WIDTH)
+                val hIdx=c.getColumnIndex(MediaStore.Video.Media.HEIGHT)
+                buildList {
+                    while(c.moveToNext()) {
+                        val id=c.getLong(idIdx)
+                        val name=c.getString(nameIdx) ?: continue
+                        val rel=if(pathIdx>=0) c.getString(pathIdx).orEmpty().trim('/') else ""
+                        val w=if(wIdx>=0) c.getInt(wIdx) else 0
+                        val h=if(hIdx>=0) c.getInt(hIdx) else 0
+                        val res=if(w>0 && h>0) "${w}×${h}" else ""
+                        val tag=listOf(rel,res).filter { it.isNotBlank() }.joinToString(" · ")
+                        val uri=ContentUris.withAppendedId(collection,id).toString()
+                        add(Film("mediastore://local",uri,name,name.substringBeforeLast('.'),tag))
+                    }
+                }
+            }.orEmpty()
+        }.getOrDefault(emptyList())
     }
     private fun local(ctx:Context,root:String,path:String):List<Entry> {
         val tree=Uri.parse(root)
