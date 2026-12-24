@@ -11,11 +11,11 @@ android {
     androidResources.noCompress += listOf("onnx", "tflite")
 
     defaultConfig {
-        applicationId = "com.pico.mydouyin.spatial"
+        applicationId = if (project.hasProperty("isolatedDeviceTest")) "com.pico.mydouyin.spatial.testbuild" else "com.pico.mydouyin.spatial"
         minSdk = 35
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.3.18-spatial"
+        versionCode = 4
+        versionName = "0.3.21-spatial"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters.add("arm64-v8a") }

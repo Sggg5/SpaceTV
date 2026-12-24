@@ -28,8 +28,9 @@ internal class SmbLocation(address:String) {
         setProperty("jcifs.resolveOrder","DNS")
     }))
     fun file(ctx:BaseContext,path:String):SmbFile {
-        // Share enumeration uses an anonymous IPC session. File reads use the guest account.
-        val auth = if(path.isEmpty()) ctx.withAnonymousCredentials() else ctx.withGuestCredentials()
+        val credentials=accounts[host.lowercase()]
+        val auth = if(credentials!=null) ctx.withCredentials(NtlmPasswordAuthenticator(credentials.domain,credentials.user,credentials.password))
+            else if(path.isEmpty()) ctx.withAnonymousCredentials() else ctx.withGuestCredentials()
         return SmbFile("smb://$host/$path",auth)
     }
     fun list(path:String,metadata:Boolean=false,subtitlesOnly:Boolean=false,imagesOnly:Boolean=false):List<Entry> {
@@ -53,6 +54,16 @@ internal class SmbLocation(address:String) {
     }
     class Entry(val name:String,val folder:Boolean,val path:String)
     companion object {
+        private data class Account(val domain:String,val user:String,val password:String)
+        private val accounts=java.util.concurrent.ConcurrentHashMap<String,Account>()
+        fun setAccount(host:String,username:String,password:String) {
+            val name=username.trim()
+            if(name.isEmpty()) { accounts.remove(host.lowercase()); return }
+            val domain=if('\\' in name) name.substringBefore('\\') else ""
+            val user=if('\\' in name) name.substringAfter('\\') else name
+            require(user.isNotBlank()) { "请输入用户名" }
+            accounts[host.lowercase()]=Account(domain,user,password)
+        }
         val extensions="mp4 m4v mov mkv webm ts m2ts mts mpg mpeg flv 3gp avi".split(' ').toSet()
         val imageExtensions=setOf("jpg","jpeg","png","webp")
     }

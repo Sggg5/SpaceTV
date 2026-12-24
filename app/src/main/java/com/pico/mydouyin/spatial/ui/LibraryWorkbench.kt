@@ -3,6 +3,7 @@ package com.pico.mydouyin.spatial.ui
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import android.util.AtomicFile
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -143,41 +144,100 @@ internal fun LibraryWorkbench(refresh:Int,onPlay:(MediaCard,List<MediaCard>)->Un
             "本地" -> {
                 val permTick=LibraryPicker.permissionResult.value
                 var hasPerm by remember(permTick) { mutableStateOf(LibraryPicker.hasMediaPermission(c)) }
+                var hasAllFiles by remember { mutableStateOf(android.os.Environment.isExternalStorageManager()) }
+                var directMode by remember { mutableStateOf(true) }
+                val lifecycle=androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+                DisposableEffect(lifecycle) {
+                    val observer=androidx.lifecycle.LifecycleEventObserver { _,event ->
+                        if(event==androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                            hasPerm=LibraryPicker.hasMediaPermission(c)
+                            hasAllFiles=android.os.Environment.isExternalStorageManager()
+                        }
+                    }
+                    lifecycle.addObserver(observer)
+                    onDispose { lifecycle.removeObserver(observer) }
+                }
                 var localVideos by remember { mutableStateOf<List<Film>>(emptyList()) }
+                var localFolder by remember { mutableStateOf("") }
                 var localLoading by remember { mutableStateOf(false) }
+                var localError by remember { mutableStateOf("") }
                 var localScanTick by remember { mutableIntStateOf(0) }
-                LaunchedEffect(hasPerm,permTick,localScanTick,refresh) {
-                    if(hasPerm) {
+                LaunchedEffect(hasPerm,permTick,localScanTick,refresh,directMode) {
+                    if(hasPerm && !directMode) {
                         localLoading=true
-                        localVideos=LibraryFiles.scanMediaStore(c)
+                        try { localVideos=LibraryFiles.scanMediaStore(c); localError="" }
+                        catch(e:CancellationException) { throw e }
+                        catch(e:Exception) { localError="读取视频失败，请检查系统视频权限后重试" }
                         localLoading=false
                     }
                 }
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    SourceChoice("文件夹浏览",directMode) { directMode=true; hasAllFiles=android.os.Environment.isExternalStorageManager() }
+                    SourceChoice("媒体库",!directMode) { directMode=false }
+                }
+                if(directMode) {
+                    if(hasAllFiles) {
+                        SourceChoice("刷新文件夹") { localScanTick++ }
+                        LocalFolderBrowser(localScanTick+refresh,onPlay)
+                    } else {
+                        Text("允许访问所有文件后，可直接浏览头显存储中的文件夹和视频，包括尚未进入媒体库的视频。",color=GlassSecondary)
+                        SourceChoice("授权访问头显文件",true) {
+                            val appSettings=Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+c.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            val allSettings=Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            runCatching { c.startActivity(appSettings) }.recoverCatching { c.startActivity(allSettings) }
+                                .onFailure { index.notice="无法打开文件访问权限设置，请在系统设置中授权" }
+                        }
+                        SourceChoice("已授权，刷新状态") { hasAllFiles=android.os.Environment.isExternalStorageManager() }
+                    }
+                } else {
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     if(!hasPerm) {
                         SourceChoice("授权读取头显视频",true) {
                             runCatching {
-                                c.startActivity(Intent(c,LibraryPicker::class.java)
-                                    .putExtra(LibraryPicker.EXTRA_REQUEST_MEDIA,true)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                check(com.pico.mydouyin.spatial.platform.LaunchActivity.requestLocalMedia())
                             }.onFailure { index.notice="无法请求存储权限" }
+                        }
+                        if(permTick>0) SourceChoice("打开权限设置") {
+                            runCatching { c.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:"+c.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                .onFailure { index.notice="无法打开系统设置，请手动打开应用权限设置" }
                         }
                     } else {
                         SourceChoice("刷新本地视频",true) { localScanTick++ }
                     }
                     SourceChoice("选择文件夹") {
-                        runCatching { c.startActivity(Intent(c,LibraryPicker::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        runCatching { check(com.pico.mydouyin.spatial.platform.LaunchActivity.chooseLocalFolder()) }
                             .onFailure { index.notice="无法打开系统文件夹选择器" }
                     }
                 }
                 when {
-                    !hasPerm -> Text("授权后可直接浏览并播放头显里的所有视频（Movies / Download / DCIM 等），也可点「选择文件夹」导入含 NFO 的目录。",color=GlassSecondary)
+                    !hasPerm -> Text(if(permTick>0) "未获得视频权限。请重试授权；若系统不再弹窗，请在系统设置中允许空间TV访问视频。也可选择文件夹。" else "授权后可直接浏览并播放头显里的视频，也可点「选择文件夹」导入目录。",color=GlassSecondary)
                     localLoading -> Text("正在读取头显本地视频…",color=GlassSecondary)
+                    localError.isNotEmpty() -> Text(localError,color=GlassInk)
                     localVideos.isEmpty() -> Text("未在头显媒体库中找到视频文件，请确认文件已放入 Movies / Download 等目录。",color=GlassSecondary)
                     else -> {
-                        val cards=remember(localVideos) { localVideos.map(LibraryPlayback::card) }
+                        val prefix=if(localFolder.isEmpty()) "" else "$localFolder/"
+                        val folders=remember(localVideos,localFolder) {
+                            localVideos.asSequence().map { it.localFolder }
+                                .filter { it.startsWith(prefix) && it.length>prefix.length }
+                                .map { it.removePrefix(prefix).substringBefore('/') }
+                                .filter { it.isNotEmpty() }.distinct().sortedBy { it.lowercase() }.toList()
+                        }
+                        val videos=remember(localVideos,localFolder) { localVideos.filter { it.localFolder==localFolder } }
+                        val cards=remember(videos) { videos.map(LibraryPlayback::card) }
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            if(localFolder.isNotEmpty()) SourceChoice("上一级") { localFolder=localFolder.substringBeforeLast('/',"") }
+                            Text(if(localFolder.isEmpty()) "头显存储" else "头显存储 / $localFolder",color=GlassInk,maxLines=1)
+                        }
+                        if(folders.isEmpty() && videos.isEmpty()) Text("此目录没有已索引的视频",color=GlassSecondary)
                         LazyColumn(modifier=Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                            itemsIndexed(localVideos,key={_,f->f.key}) { i,film ->
+                            items(folders,key={"folder:"+it}) { name ->
+                                Row(Modifier.fillMaxWidth().background(GlassButton,RoundedCornerShape(14.dp))
+                                    .clickable { localFolder=prefix+name }.padding(12.dp)) {
+                                    Text("📁  $name",color=GlassInk,maxLines=1)
+                                }
+                            }
+                            itemsIndexed(videos,key={_,f->"video:"+f.key}) { i,film ->
                                 Row(Modifier.fillMaxWidth().background(GlassButton,RoundedCornerShape(14.dp))
                                     .clickable { onPlay(cards[i],cards) }.padding(12.dp)) {
                                     Column(Modifier.weight(1f)) {
@@ -188,6 +248,7 @@ internal fun LibraryWorkbench(refresh:Int,onPlay:(MediaCard,List<MediaCard>)->Un
                             }
                         }
                     }
+                }
                 }
             }
             "网盘" -> DriveBrowser(address,{ address=it },refresh,::add,onPlay)

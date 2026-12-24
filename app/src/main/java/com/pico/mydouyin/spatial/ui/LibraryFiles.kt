@@ -95,7 +95,7 @@ internal fun mountAddress(address:String,quark:Boolean,mount:String):String {
 }
 
 internal data class Film(val root:String,val path:String,val name:String,val title:String,val tags:String,
-    val dlnaId:String?=null,val folder:DlnaFolder?=null,val loadSiblings:Boolean=false) {
+    val dlnaId:String?=null,val folder:DlnaFolder?=null,val loadSiblings:Boolean=false,val localFolder:String="") {
     val key get()=if(dlnaId!=null && folder!=null) dlnaKey(folder.server.key,dlnaId) else UUID.nameUUIDFromBytes((root+"\n"+path).toByteArray()).toString()
     val origin get()=when {
         root=="javmaster://library" -> "JavMaster"
@@ -182,8 +182,7 @@ internal object LibraryFiles {
             MediaStore.Video.Media.WIDTH,
             MediaStore.Video.Media.HEIGHT
         )
-        runCatching {
-            ctx.contentResolver.query(collection,cols,null,null,"${MediaStore.Video.Media.DATE_MODIFIED} DESC")?.use { c ->
+        checkNotNull(ctx.contentResolver.query(collection,cols,null,null,"${MediaStore.Video.Media.DATE_MODIFIED} DESC")) { "视频媒体库不可用" }.use { c ->
                 val idIdx=c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
                 val nameIdx=c.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
                 val pathIdx=c.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH)
@@ -199,11 +198,10 @@ internal object LibraryFiles {
                         val res=if(w>0 && h>0) "${w}×${h}" else ""
                         val tag=listOf(rel,res).filter { it.isNotBlank() }.joinToString(" · ")
                         val uri=ContentUris.withAppendedId(collection,id).toString()
-                        add(Film("mediastore://local",uri,name,name.substringBeforeLast('.'),tag))
+                        add(Film("mediastore://local",uri,name,name.substringBeforeLast('.'),tag,localFolder=rel))
                     }
                 }
-            }.orEmpty()
-        }.getOrDefault(emptyList())
+        }
     }
     private fun local(ctx:Context,root:String,path:String):List<Entry> {
         val tree=Uri.parse(root)

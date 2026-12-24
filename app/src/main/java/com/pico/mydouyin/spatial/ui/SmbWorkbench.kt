@@ -5,10 +5,18 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.pico.spatial.ui.design.*
 import com.pico.mydouyin.spatial.player.*
 import dev.margbug.mydouyin.tv.core.MediaCard
@@ -17,6 +25,8 @@ import kotlinx.coroutines.*
 @Composable
 internal fun SmbWorkbench(refresh:Int,addFolder:(String)->Unit,onPlay:(MediaCard,List<MediaCard>)->Unit) {
     var address by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
     var server by remember { mutableStateOf<SmbLocation?>(null) }
     var path by remember { mutableStateOf("") }
     var entries by remember { mutableStateOf(emptyList<SmbLocation.Entry>()) }
@@ -59,7 +69,7 @@ internal fun SmbWorkbench(refresh:Int,addFolder:(String)->Unit,onPlay:(MediaCard
             } catch(e:CancellationException) { throw e }
             catch(e:Exception) {
                 error=when {
-                    e is org.codelibs.jcifs.smb.impl.SmbAuthException -> "共享拒绝访客读取，请确认允许免密访问"
+                    e is org.codelibs.jcifs.smb.impl.SmbAuthException -> "登录失败，请检查 NAS 用户名、密码和共享权限"
                     target.isEmpty() -> "无法列出共享，请直接输入 IP/共享名"
                     else -> "无法打开目录，请检查网络、共享路径、权限及 SMB2/3 设置"
                 }
@@ -84,17 +94,25 @@ internal fun SmbWorkbench(refresh:Int,addFolder:(String)->Unit,onPlay:(MediaCard
             Text("局域网共享  ·  SMB 2 / 3",color=GlassInk)
             TextField(value=address,onValueChange={address=it},singleLine=true,
                 placeholder={Text("地址，例如 192.168.1.10/电影",color=GlassSecondary)})
+            TextField(value=username,onValueChange={username=it},singleLine=true,
+                placeholder={Text("NAS 用户名（访客连接留空；域账号可用 域\\用户名）",color=GlassSecondary)})
+            Text("NAS 密码（仅本次运行保留）",color=GlassSecondary)
+            BasicTextField(password,{password=it},Modifier.fillMaxWidth().background(GlassButton,RoundedCornerShape(16.dp)).padding(16.dp),
+                textStyle=TextStyle(color=GlassInk,fontSize=20.sp),singleLine=true,
+                keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),visualTransformation=PasswordVisualTransformation())
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 SourceChoice(if(scanning) "停止扫描" else "扫描局域网",true) { scanning=!scanning }
-                SourceChoice("访客连接") {
+                SourceChoice(if(username.isBlank()) "访客连接" else "账号连接") {
                     if(!busy) try {
                         val location=SmbLocation(address)
+                        SmbLocation.setAccount(location.host,username,password)
+                        scanning=false
                         browse(location,location.root)
                     } catch(e:IllegalArgumentException) { error="请输入 IP 或主机名，可附加端口和共享路径" }
                 }
             }
             if(scanning) Text("正在查找局域网共享…",color=GlassSecondary)
-            else if(scanned && devices.isEmpty()) Text("未发现设备，可手动输入 IP/共享名",color=GlassSecondary)
+            else if(scanned && devices.isEmpty()) Text("未发现设备仍可连接，请输入 NAS 的 IP/共享名",color=GlassSecondary)
             if(error.isNotEmpty() || busy) Text(if(busy) "正在读取…" else error,color=GlassInk)
             LazyVerticalGrid(columns=GridCells.Adaptive(205.dp), modifier=Modifier.weight(1f).fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(12.dp), verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 items(devices.entries.toList()) { device ->
@@ -102,7 +120,9 @@ internal fun SmbWorkbench(refresh:Int,addFolder:(String)->Unit,onPlay:(MediaCard
                         if(!busy) {
                             address=device.value
                             scanning=false
-                            browse(SmbLocation(address),"")
+                            val location=SmbLocation(address)
+                            SmbLocation.setAccount(location.host,username,password)
+                            browse(location,"")
                         }
                     }
                 }
