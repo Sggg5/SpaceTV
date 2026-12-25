@@ -8,7 +8,7 @@ plugins {
 android {
     namespace = "com.pico.mydouyin.spatial"
     compileSdk = 35
-    androidResources.noCompress += listOf("onnx", "tflite")
+    androidResources.noCompress += listOf("onnx", "tflite", "mnn")
 
     defaultConfig {
         applicationId = if (project.hasProperty("isolatedDeviceTest")) "com.pico.mydouyin.spatial.testbuild" else "com.pico.mydouyin.spatial"

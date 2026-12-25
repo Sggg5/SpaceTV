@@ -65,8 +65,9 @@ internal class StereoRenderer(
     @Volatile private var rvmBusy = false
     @Volatile private var rvmHasTexture = false
     private var lastRvmMs = 0L
-    private val rvmIn = ByteBuffer.allocateDirect(384 * 224 * 4)
-    private val rvmOut = ByteBuffer.allocateDirect(384 * 224)
+    private val rvmIn = ByteBuffer.allocateDirect(com.pico.mydouyin.spatial.player.RvmMatting.PLANE * 4)
+    private val rvmOut = ByteBuffer.allocateDirect(com.pico.mydouyin.spatial.player.RvmMatting.PLANE)
+    private var rvmFbo = 0
     private var rvmTex = 0
     private var rvmTexW = 0
     private var rvmTexH = 0
@@ -434,6 +435,7 @@ internal class StereoRenderer(
             uniform float alphaEdge;
             uniform int rvmReady;
             uniform sampler2D rvmMap;
+            uniform vec2 rvmStep;
             uniform int exchange;
             uniform int singleEye;
             uniform int cinemaEye;
@@ -722,16 +724,17 @@ internal class StereoRenderer(
                     color.rgb=displayRGB(color.rgb);
                     if(alphaMode==3 && rvmReady==1){
                         vec2 muv=clamp(vec2(local.x,1.-local.y),0.,1.);
-                        // 5-tap edge-aware matte smoothing to reduce low-res mask blockiness.
-                        vec2 ms=vec2(1./384.,1./216.);
+                        // Edge-aware 5-tap feather + shrink matching actual active matte texel size.
+                        vec2 ms=rvmStep;
                         float m0=texture2D(rvmMap,muv).r;
                         float m1=texture2D(rvmMap,clamp(muv+vec2(ms.x,0.),0.,1.)).r;
                         float m2=texture2D(rvmMap,clamp(muv-vec2(ms.x,0.),0.,1.)).r;
                         float m3=texture2D(rvmMap,clamp(muv+vec2(0.,ms.y),0.,1.)).r;
                         float m4=texture2D(rvmMap,clamp(muv-vec2(0.,ms.y),0.,1.)).r;
                         float m=(m0*2.+m1+m2+m3+m4)/6.;
-                        float edge=clamp(alphaEdge,.02,.45);
-                        float a=smoothstep(edge,edge+.10,m);
+                        float lo=clamp(alphaEdge,.22,.58);
+                        float a=smoothstep(lo,lo+.12,m);
+                        if(a<.04) a=0.;
                         bool guardRow=(uv.y*videoScale)>=1.;
                         vec4 outC=cinemaEdge(q,color.rgb,guardRow);
                         gl_FragColor=vec4(outC.rgb*a,outC.a*a);
@@ -785,15 +788,16 @@ internal class StereoRenderer(
                     color.rgb=displayRGB(color.rgb);
                     if(alphaMode==3 && rvmReady==1){
                         vec2 muv=clamp(vec2(local.x,1.-local.y),0.,1.);
-                        vec2 ms=vec2(1./384.,1./216.);
+                        vec2 ms=rvmStep;
                         float m0=texture2D(rvmMap,muv).r;
                         float m1=texture2D(rvmMap,clamp(muv+vec2(ms.x,0.),0.,1.)).r;
                         float m2=texture2D(rvmMap,clamp(muv-vec2(ms.x,0.),0.,1.)).r;
                         float m3=texture2D(rvmMap,clamp(muv+vec2(0.,ms.y),0.,1.)).r;
                         float m4=texture2D(rvmMap,clamp(muv-vec2(0.,ms.y),0.,1.)).r;
                         float m=(m0*2.+m1+m2+m3+m4)/6.;
-                        float edge=clamp(alphaEdge,.02,.45);
-                        float a=smoothstep(edge,edge+.10,m);
+                        float lo=clamp(alphaEdge,.22,.58);
+                        float a=smoothstep(lo,lo+.12,m);
+                        if(a<.04) a=0.;
                         gl_FragColor=vec4(color.rgb*a,a);
                         return;
                     }
@@ -863,6 +867,18 @@ internal class StereoRenderer(
         glBindRenderbuffer(GL_RENDERBUFFER,rb[0])
         glRenderbufferStorage(GL_RENDERBUFFER,android.opengl.GLES30.GL_RGBA8,W,H)
         glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_RENDERBUFFER,rb[0])
+        check(glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE)
+        // Dedicated 384x384 letterboxed FBO for MNN OpenCL FP16 RVM matting.
+        val rfb = IntArray(1)
+        glGenFramebuffers(1,rfb,0)
+        rvmFbo = rfb[0]
+        glBindFramebuffer(GL_FRAMEBUFFER,rvmFbo)
+        val rrb = IntArray(1)
+        glGenRenderbuffers(1,rrb,0)
+        glBindRenderbuffer(GL_RENDERBUFFER,rrb[0])
+        val rs = com.pico.mydouyin.spatial.player.RvmMatting.SIZE
+        glRenderbufferStorage(GL_RENDERBUFFER,android.opengl.GLES30.GL_RGBA8,rs,rs)
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_RENDERBUFFER,rrb[0])
         check(glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE)
         glBindFramebuffer(GL_FRAMEBUFFER,0)
         source = SurfaceTexture(texture(0,GL_TEXTURE_EXTERNAL_OES,"video")).apply {
@@ -973,6 +989,11 @@ internal class StereoRenderer(
         glUniform1i(glGetUniformLocation(program,"alphaMode"),correction.alphaMode)
         glUniform1f(glGetUniformLocation(program,"alphaEdge"),correction.alphaEdge)
         glUniform1i(glGetUniformLocation(program,"rvmReady"),if(correction.alphaMode==3 && rvmHasTexture) 1 else 0)
+        glUniform2f(
+            glGetUniformLocation(program,"rvmStep"),
+            1f / rvmTexW.coerceAtLeast(1),
+            1f / rvmTexH.coerceAtLeast(1),
+        )
         if(sample && correction.alphaMode==3) {
             if(!rvmInitStarted && !rvmFailed) {
                 val appCtx=com.pico.mydouyin.spatial.player.RvmMatting.appContext
@@ -986,29 +1007,30 @@ internal class StereoRenderer(
                 }
             }
             val activeRvm=rvmSession
-            if(activeRvm!=null && !rvmBusy && !rvmFailed && now-lastRvmMs>=80L) {
+            if(activeRvm!=null && !rvmBusy && !rvmFailed && now-lastRvmMs>=33L) {
                 lastRvmMs=now
                 rvmBusy=true
-                // Preserve real video aspect ratio within sampleFbo (W x H = 320x192) so portrait
-                // Douyin and landscape films are never squashed or clipped past the FBO bounds.
-                val srcAsp=(cinema?.aspect ?: if(outputHeight>0) outputWidth.toFloat()/outputHeight else 16f/9f).coerceIn(.4f,2.5f)
-                val (rw,rh)=if(srcAsp>=1f) {
-                    val tw=W
-                    val th=(tw/srcAsp).toInt().coerceIn(64,H).let { (it/16)*16 }.coerceAtLeast(64)
-                    tw to th
+                val s=com.pico.mydouyin.spatial.player.RvmMatting.SIZE
+                // Aspect-preserving letterbox centered inside the dedicated 384x384 rvmFbo.
+                val srcAsp=(cinema?.aspect ?: if(outputHeight>0) outputWidth.toFloat()/outputHeight else 16f/9f).coerceIn(.35f,2.8f)
+                val (aw,ah)=if(srcAsp>=1f) {
+                    s to (s/srcAsp).toInt().coerceIn(64,s)
                 } else {
-                    val th=H
-                    val tw=(th*srcAsp).toInt().coerceIn(64,W).let { (it/16)*16 }.coerceAtLeast(64)
-                    tw to th
+                    (s*srcAsp).toInt().coerceIn(64,s) to s
                 }
-                glBindFramebuffer(GL_FRAMEBUFFER,sampleFbo)
-                draw(11,rw,rh)
+                val padX=(s-aw)/2
+                val padY=(s-ah)/2
+                glBindFramebuffer(GL_FRAMEBUFFER,rvmFbo)
+                glViewport(0,0,s,s)
+                glClearColor(0f,0f,0f,1f)
+                glClear(GL_COLOR_BUFFER_BIT)
+                draw(11,aw,ah,padY,padX)
                 rvmIn.rewind()
-                glReadPixels(0,0,rw,rh,GL_RGBA,GL_UNSIGNED_BYTE,rvmIn)
+                glReadPixels(0,0,s,s,GL_RGBA,GL_UNSIGNED_BYTE,rvmIn)
                 glBindFramebuffer(GL_FRAMEBUFFER,0)
                 glViewport(0,0,outputWidth,outputHeight)
                 rvmWorker.execute {
-                    val ok=try { activeRvm.segment(rvmIn,rw,rh,rvmOut) } catch(t:Throwable) {
+                    val ok=try { activeRvm.segmentSquare(rvmIn,aw,ah,rvmOut) } catch(t:Throwable) {
                         android.util.Log.w("StereoRenderer","RVM segment failed",t)
                         false
                     }
@@ -1016,17 +1038,17 @@ internal class StereoRenderer(
                         gl.post {
                             try {
                                 if(!closed && correction.alphaMode==3) guarded {
-                                    if(!rvmHasTexture || rvmTexW!=rw || rvmTexH!=rh) {
+                                    if(!rvmHasTexture || rvmTexW!=aw || rvmTexH!=ah) {
                                         glActiveTexture(GL_TEXTURE7)
                                         glBindTexture(GL_TEXTURE_2D,rvmTex)
-                                        glTexImage2D(GL_TEXTURE_2D,0,GL_LUMINANCE,rw,rh,0,GL_LUMINANCE,GL_UNSIGNED_BYTE,null)
+                                        glTexImage2D(GL_TEXTURE_2D,0,GL_LUMINANCE,aw,ah,0,GL_LUMINANCE,GL_UNSIGNED_BYTE,null)
                                         glUniform1i(glGetUniformLocation(program,"rvmMap"),7)
-                                        rvmTexW=rw; rvmTexH=rh
+                                        rvmTexW=aw; rvmTexH=ah
                                     }
                                     glActiveTexture(GL_TEXTURE7)
                                     glBindTexture(GL_TEXTURE_2D,rvmTex)
                                     rvmOut.rewind()
-                                    glTexSubImage2D(GL_TEXTURE_2D,0,0,0,rw,rh,GL_LUMINANCE,GL_UNSIGNED_BYTE,rvmOut)
+                                    glTexSubImage2D(GL_TEXTURE_2D,0,0,0,aw,ah,GL_LUMINANCE,GL_UNSIGNED_BYTE,rvmOut)
                                     glActiveTexture(GL_TEXTURE0)
                                     rvmHasTexture=true
                                 }

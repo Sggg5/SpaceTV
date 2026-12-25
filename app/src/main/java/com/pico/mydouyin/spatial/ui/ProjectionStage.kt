@@ -800,7 +800,7 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                 Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
                     Text("透视",color=GlassInk)
                     val ctx=LocalContext.current
-                    listOf("关闭" to 0,"上下Alpha" to 1,"左右Alpha" to 2,"AI抠像" to 3).forEach { (label,am) ->
+                    listOf("关闭" to 0,"AI抠像" to 3).forEach { (label,am) ->
                         SourceChoice(label,v.eyes.alphaMode==am) {
                             if(am==3 && !com.pico.mydouyin.spatial.player.RvmMatting.isAvailable(ctx)) {
                                 Store.showToast("需放置 rvm_mobilenetv3.onnx 至应用目录 /rvm/")

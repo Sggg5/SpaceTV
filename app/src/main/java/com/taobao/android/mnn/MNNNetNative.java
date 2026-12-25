@@ -4,6 +4,11 @@ package com.taobao.android.mnn;
 public final class MNNNetNative {
     static {
         System.loadLibrary("MNN");
+        try {
+            System.loadLibrary("MNN_CL");
+        } catch (Throwable ignored) {
+            // OpenCL plugin optional; falls back to CPU if unavailable on device.
+        }
         System.loadLibrary("mnncore");
     }
     public static native long nativeCreateNetFromBuffer(byte[] bytes);
