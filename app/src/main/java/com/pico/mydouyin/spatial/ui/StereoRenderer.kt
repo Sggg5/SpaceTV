@@ -911,25 +911,31 @@ internal class StereoRenderer(
                 glReadPixels(0,0,inW,inH,GL_RGBA,GL_UNSIGNED_BYTE,srIn)
                 glBindFramebuffer(GL_FRAMEBUFFER,0)
                 srWorker.execute {
-                    val ok=try { activeSr.upscale(srIn,srOut) } catch(_:Throwable) { false }
-                    srBusy=false
+                    val ok=try { activeSr.upscale(srIn,srOut) } catch(t:Throwable) {
+                        android.util.Log.w("StereoRenderer","QuickSR upscale failed",t)
+                        false
+                    }
                     if(ok && !closed) {
                         gl.post {
-                            if(!closed && correction.enhance==4) guarded {
-                                if(!srHasTexture) {
+                            try {
+                                if(!closed && correction.enhance==4) guarded {
+                                    if(!srHasTexture) {
+                                        glActiveTexture(GL_TEXTURE6)
+                                        glBindTexture(GL_TEXTURE_2D,srTex)
+                                        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,com.pico.mydouyin.spatial.player.QuickSr.OUT_W,com.pico.mydouyin.spatial.player.QuickSr.OUT_H,0,GL_RGBA,GL_UNSIGNED_BYTE,null)
+                                        glUniform1i(glGetUniformLocation(program,"srMap"),6)
+                                    }
                                     glActiveTexture(GL_TEXTURE6)
                                     glBindTexture(GL_TEXTURE_2D,srTex)
-                                    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,com.pico.mydouyin.spatial.player.QuickSr.OUT_W,com.pico.mydouyin.spatial.player.QuickSr.OUT_H,0,GL_RGBA,GL_UNSIGNED_BYTE,null)
-                                    glUniform1i(glGetUniformLocation(program,"srMap"),6)
+                                    srOut.rewind()
+                                    glTexSubImage2D(GL_TEXTURE_2D,0,0,0,com.pico.mydouyin.spatial.player.QuickSr.OUT_W,com.pico.mydouyin.spatial.player.QuickSr.OUT_H,GL_RGBA,GL_UNSIGNED_BYTE,srOut)
+                                    glActiveTexture(GL_TEXTURE0)
+                                    srHasTexture=true
                                 }
-                                glActiveTexture(GL_TEXTURE6)
-                                glBindTexture(GL_TEXTURE_2D,srTex)
-                                srOut.rewind()
-                                glTexSubImage2D(GL_TEXTURE_2D,0,0,0,com.pico.mydouyin.spatial.player.QuickSr.OUT_W,com.pico.mydouyin.spatial.player.QuickSr.OUT_H,GL_RGBA,GL_UNSIGNED_BYTE,srOut)
-                                glActiveTexture(GL_TEXTURE0)
-                                srHasTexture=true
-                            }
+                            } finally { srBusy=false }
                         }
+                    } else {
+                        srBusy=false
                     }
                 }
             }
@@ -1016,31 +1022,39 @@ internal class StereoRenderer(
                     rifeBusy = true
                     val scheduledId = frameId
                     rifeWorker.execute {
-                        val ok = rifeSession?.interpolate(bufPrev, bufCurr, rifeOut, W, H, 0.5f) == true
-                        rifeBusy = false
+                        val ok = try {
+                            rifeSession?.interpolate(bufPrev, bufCurr, rifeOut, W, H, 0.5f) == true
+                        } catch (t: Throwable) {
+                            android.util.Log.w("StereoRenderer", "RIFE interpolate failed", t)
+                            false
+                        }
                         if (ok && !closed) {
                             gl.post {
-                                if (!closed && correction.interpMode == 2 && frameId == scheduledId) guarded {
-                                    if (rifeTex == 0) {
-                                        val ids = IntArray(1)
-                                        glGenTextures(1, ids, 0)
-                                        rifeTex = ids[0]
+                                try {
+                                    if (!closed && correction.interpMode == 2 && frameId == scheduledId) guarded {
+                                        if (rifeTex == 0) {
+                                            val ids = IntArray(1)
+                                            glGenTextures(1, ids, 0)
+                                            rifeTex = ids[0]
+                                            glActiveTexture(GL_TEXTURE5)
+                                            glBindTexture(GL_TEXTURE_2D, rifeTex)
+                                            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+                                            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+                                            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+                                            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+                                            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, W, H, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
+                                        }
                                         glActiveTexture(GL_TEXTURE5)
                                         glBindTexture(GL_TEXTURE_2D, rifeTex)
-                                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
-                                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-                                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-                                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-                                        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, W, H, 0, GL_RGBA, GL_UNSIGNED_BYTE, null)
+                                        rifeOut.rewind()
+                                        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, rifeOut)
+                                        // Upload into interpTex[1 - interpIdx] so next draw shows RIFE AI frame cleanly
+                                        glActiveTexture(GL_TEXTURE0)
                                     }
-                                    glActiveTexture(GL_TEXTURE5)
-                                    glBindTexture(GL_TEXTURE_2D, rifeTex)
-                                    rifeOut.rewind()
-                                    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, rifeOut)
-                                    // Upload into interpTex[1 - interpIdx] so next draw shows RIFE AI frame cleanly
-                                    glActiveTexture(GL_TEXTURE0)
-                                }
+                                } finally { rifeBusy = false }
                             }
+                        } else {
+                            rifeBusy = false
                         }
                     }
                 }

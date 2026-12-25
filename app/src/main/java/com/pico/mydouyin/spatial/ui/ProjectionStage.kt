@@ -616,9 +616,8 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
     var pressed by remember { mutableStateOf(false) }
     val duration=engine.durationMs
     LaunchedEffect(visible,engine.isPlaying,pressed,drag!=null,menu) {
-        if(visible && menu!="screen" && engine.isPlaying && !pressed && drag==null) {
-            delay(when(menu) { "" -> 3000L; "align","screen" -> 15000L; else -> 7000L })
-            menu=""
+        if(visible && menu.isEmpty() && engine.isPlaying && !pressed && drag==null) {
+            delay(4000L)
             show(false)
         }
     }
