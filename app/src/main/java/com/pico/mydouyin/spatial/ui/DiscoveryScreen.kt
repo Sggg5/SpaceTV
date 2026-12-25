@@ -1,6 +1,7 @@
 package com.pico.mydouyin.spatial.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -78,7 +79,10 @@ import com.pico.spatial.ui.design.SegmentControl
 import com.pico.spatial.ui.design.SegmentItem
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TextField
-import com.pico.spatial.ui.design.windows.TabBar
+import com.pico.spatial.ui.foundation.geometry.DpOffset3D
+import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
+import com.pico.spatial.ui.foundation.window.Augment
+import com.pico.spatial.ui.foundation.window.AugmentContentAlignment
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import com.pico.spatial.ui.platform.ViewPoint
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
@@ -113,21 +117,56 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
             .background(GlassTint)
             .padding(24.dp),
     ) {
-        // Outer floating Spatial TabBar (7 items max)
-        TabBar(followViewpoints = setOf(ViewPoint.Front, ViewPoint.Left)) {
-            PrimaryTab.entries.filterNot { it == PrimaryTab.SEARCH }.forEach { tab ->
-                item(
-                    selected = selectedTab == tab,
-                    onClick = { SpatialAppStore.selectPrimaryTab(tab) },
-                    mainContent = {
-                        Icon(
-                            painter = painterResource(tabIconRes(tab)),
-                            tint = GlassInk,
-                            contentDescription = tab.title,
+        // Themed outer floating Spatial TabBar (matches Day & Night Mode window tint)
+        Augment(
+            anchor = NormalizedPoint3D.TopFront,
+            alignment = AugmentContentAlignment.BottomCenter,
+            offset = DpOffset3D(0.dp, (-18).dp, 0.dp),
+            followViewpoints = setOf(ViewPoint.Front, ViewPoint.Left),
+            cornerRadius = 32.dp,
+        ) {
+            GlassTheme {
+                val dark = SpatialAppStore.nightMode
+                val barShape = RoundedCornerShape(32.dp)
+                Row(
+                    modifier = Modifier
+                        .clip(barShape)
+                        .background(GlassTint)
+                        .then(
+                            if (dark) Modifier.border(1.dp, Color(0x30FFFFFF), barShape)
+                            else Modifier.border(1.dp, Color(0x1F000000), barShape)
                         )
-                    },
-                    supportContent = { Text(tab.title, color = GlassInk) },
-                )
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PrimaryTab.entries.filterNot { it == PrimaryTab.SEARCH }.forEach { tab ->
+                        val active = selectedTab == tab
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (active) GlassActive else Color.Transparent)
+                                .spatialHoverEffect()
+                                .clickable { SpatialAppStore.selectPrimaryTab(tab) }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                painter = painterResource(tabIconRes(tab)),
+                                tint = GlassInk,
+                                contentDescription = tab.title,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = tab.title,
+                                style = PicoTheme.typography.labelLarge,
+                                color = GlassInk,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
         }
 

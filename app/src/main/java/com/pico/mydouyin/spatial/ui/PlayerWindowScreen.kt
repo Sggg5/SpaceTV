@@ -1,6 +1,11 @@
 package com.pico.mydouyin.spatial.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.graphicsLayer
 import com.pico.spatial.ui.foundation.layout.DepthAlignment
 import com.pico.spatial.ui.foundation.layout.alignDepth
 import com.pico.spatial.ui.foundation.layout.depth
@@ -216,7 +221,25 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
             minWidth = w * range.start, minHeight = h * range.start,
             maxWidth = w * range.endInclusive, maxHeight = h * range.endInclusive,
         )
-        Box(bounds.fillMaxSize().clip(RoundedCornerShape(20.dp))) {
+        val popKey = session?.sessionId ?: card?.id
+        val popScale = remember(popKey) { Animatable(0.72f) }
+        val popAlpha = remember(popKey) { Animatable(0f) }
+        LaunchedEffect(popKey) {
+            popScale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow))
+        }
+        LaunchedEffect(popKey) {
+            popAlpha.animateTo(1f, tween(220))
+        }
+        Box(
+            bounds
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = popScale.value
+                    scaleY = popScale.value
+                    alpha = popAlpha.value
+                }
+                .clip(RoundedCornerShape(20.dp))
+        ) {
             androidx.compose.runtime.key(route, nativeSize, windowSize, layout, useShader, colorSize) {
                 SpatialVideoSurface(
                     modifier = Modifier.fillMaxSize(),

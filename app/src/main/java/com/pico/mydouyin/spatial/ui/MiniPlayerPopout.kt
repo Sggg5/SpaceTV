@@ -1,7 +1,12 @@
 package com.pico.mydouyin.spatial.ui
 
+import android.graphics.Matrix
 import android.os.SystemClock
 import android.view.TextureView
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -12,12 +17,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -40,6 +49,7 @@ internal data class MiniPlayerPayload(
     val isLive: Boolean = false,
     val startPositionMs: Long = 0L,
     val aspectRatio: Float = 16f / 9f,
+    val streamType: String = "",
 )
 
 /**
@@ -105,6 +115,7 @@ internal object MiniPlayerManager {
             isLive = session.isLive,
             startPositionMs = if (session.isLive) 0L else engine.positionMs.coerceAtLeast(0L),
             aspectRatio = session.aspectRatio.takeIf { it > 0.2f } ?: (16f / 9f),
+            streamType = session.streamType,
         )
         runCatching {
             navigator.openWindowContainer(slot, slot)
@@ -147,11 +158,19 @@ internal fun MiniPlayerWindowScreen(slotId: String) {
         val msFactory = DefaultMediaSourceFactory(dsFactory)
         val renderers = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            .setEnableDecoderFallback(true)
         ExoPlayer.Builder(context, renderers)
             .setMediaSourceFactory(msFactory)
             .build()
             .apply {
-                val videoSource = msFactory.createMediaSource(MediaItem.fromUri(payload.streamUrl))
+                val mimeType = when (payload.streamType.lowercase()) {
+                    "hls" -> MimeTypes.APPLICATION_M3U8
+                    "dash" -> MimeTypes.APPLICATION_MPD
+                    else -> if (payload.streamUrl.contains(".m3u8", true)) MimeTypes.APPLICATION_M3U8 else null
+                }
+                val itemBuilder = MediaItem.Builder().setUri(payload.streamUrl)
+                if (mimeType != null) itemBuilder.setMimeType(mimeType)
+                val videoSource = msFactory.createMediaSource(itemBuilder.build())
                 if (payload.audioUrl.isNotBlank()) {
                     val audioSource = ProgressiveMediaSource.Factory(dsFactory)
                         .createMediaSource(MediaItem.fromUri(payload.audioUrl))
@@ -167,11 +186,37 @@ internal fun MiniPlayerWindowScreen(slotId: String) {
             }
     }
 
+    var videoW by remember(player) { mutableStateOf(0) }
+    var videoH by remember(player) { mutableStateOf(0) }
+    var errorText by remember(player) { mutableStateOf<String?>(null) }
+    val latestVideoW by rememberUpdatedState(videoW)
+    val latestVideoH by rememberUpdatedState(videoH)
+    val popScale = remember(slotId, payload.streamUrl) { Animatable(0.72f) }
+    val popAlpha = remember(slotId, payload.streamUrl) { Animatable(0f) }
+    LaunchedEffect(slotId, payload.streamUrl) {
+        popScale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow))
+    }
+    LaunchedEffect(slotId, payload.streamUrl) {
+        popAlpha.animateTo(1f, tween(220))
+    }
+
     DisposableEffect(player) {
         MiniPlayerManager.registerPlayer(slotId, player)
         var initialSynced = false
         val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    videoW = videoSize.width
+                    videoH = videoSize.height
+                }
+            }
+            override fun onPlayerError(error: PlaybackException) {
+                errorText = error.errorCodeName
+            }
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    errorText = null
+                }
                 if (!initialSynced && playbackState == Player.STATE_READY && !payload.isLive) {
                     initialSynced = true
                     val target = if (SpatialAppStore.currentSession?.streamUrl == payload.streamUrl) {
@@ -243,6 +288,11 @@ internal fun MiniPlayerWindowScreen(slotId: String) {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .graphicsLayer {
+                scaleX = popScale.value
+                scaleY = popScale.value
+                alpha = popAlpha.value
+            }
             .clip(RoundedCornerShape(20.dp))
             .background(Color.Black),
     ) {
@@ -250,11 +300,16 @@ internal fun MiniPlayerWindowScreen(slotId: String) {
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 TextureView(ctx).also { tv ->
+                    tv.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                        applyCenterFit(tv, latestVideoW, latestVideoH)
+                    }
                     player.setVideoTextureView(tv)
+                    applyCenterFit(tv, latestVideoW, latestVideoH)
                 }
             },
             update = { tv ->
                 player.setVideoTextureView(tv)
+                applyCenterFit(tv, videoW, videoH)
             },
         )
 
@@ -281,6 +336,28 @@ internal fun MiniPlayerWindowScreen(slotId: String) {
                     }
                 },
         )
+
+        if (errorText != null) {
+            Box(Modifier.align(Alignment.Center).padding(16.dp)) {
+                CinemaGlassTheme {
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .cinemaSurface()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text("播放失败：$errorText", style = PicoTheme.typography.bodySmall, color = GlassInk)
+                        SourceChoice("重试", true) {
+                            errorText = null
+                            player.prepare()
+                            player.play()
+                        }
+                    }
+                }
+            }
+        }
 
         if (showHud) {
             Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(12.dp)) {
@@ -385,4 +462,14 @@ internal fun MiniPlayerWindowScreen(slotId: String) {
             }
         }
     }
+}
+
+private fun applyCenterFit(tv: TextureView, videoW: Int, videoH: Int) {
+    if (tv.width <= 0 || tv.height <= 0 || videoW <= 0 || videoH <= 0) return
+    val viewAspect = tv.width.toFloat() / tv.height
+    val videoAspect = videoW.toFloat() / videoH
+    val scaleX = if (videoAspect < viewAspect) videoAspect / viewAspect else 1f
+    val scaleY = if (videoAspect > viewAspect) viewAspect / videoAspect else 1f
+    val matrix = Matrix().apply { setScale(scaleX, scaleY, tv.width / 2f, tv.height / 2f) }
+    tv.setTransform(matrix)
 }
