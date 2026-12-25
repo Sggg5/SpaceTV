@@ -80,10 +80,14 @@ internal class QuarkDrive {
 
     private val prefix=UUID.randomUUID().toString()+":"
     private val cookies=DriveCookies()
-    private val http=OkHttpClient.Builder().cookieJar(cookies).followSslRedirects(false)
+    private val userAgent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    private val http=OkHttpClient.Builder().cookieJar(cookies).followSslRedirects(true)
         .callTimeout(18,TimeUnit.SECONDS).build()
-    private val media=http.newBuilder().callTimeout(0,TimeUnit.SECONDS).readTimeout(30,TimeUnit.SECONDS).build()
-    fun factory()=OkHttpDataSource.Factory(media).setDefaultRequestProperties(mapOf("Referer" to PAN))
+    private val media=http.newBuilder().followSslRedirects(true).callTimeout(0,TimeUnit.SECONDS).readTimeout(30,TimeUnit.SECONDS).build()
+    fun factory()=OkHttpDataSource.Factory(media).setDefaultRequestProperties(mapOf(
+        "Referer" to PAN,
+        "User-Agent" to userAgent,
+    ))
     var placeId=prefix
         private set
     private val folders=mutableMapOf<String,QuarkFolder>()
@@ -112,7 +116,7 @@ internal class QuarkDrive {
     private suspend fun call(url:String,args:Map<String,String>,body:JsonObject?=null):JsonObject=withContext(Dispatchers.IO) {
         val b=url.toHttpUrl().newBuilder()
         args.forEach { (k,v)-> b.addQueryParameter(k,v) }
-        val req=Request.Builder().url(b.build()).header("Referer",PAN).header("Accept","application/json")
+        val req=Request.Builder().url(b.build()).header("Referer",PAN).header("User-Agent",userAgent).header("Accept","application/json")
         if(body!=null) req.post(body.toString().toRequestBody("application/json".toMediaType()))
         try {
             http.newCall(req.build()).execute().use { r ->

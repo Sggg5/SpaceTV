@@ -161,7 +161,13 @@ class SpatialPlaybackEngine(
 
             override fun onPlayerError(error: PlaybackException) {
                 isBuffering = false
-                errorMessage = error.localizedMessage ?: "播放出错 (${error.errorCodeName})"
+                val cause=error.cause
+                val detail=when (cause) {
+                    is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException -> "HTTP ${cause.responseCode}"
+                    else -> cause?.message?.take(80).orEmpty()
+                }
+                val base=error.localizedMessage ?: error.errorCodeName
+                errorMessage = if (detail.isNotBlank() && detail !in base) "$base（$detail）" else base
             }
         })
 
@@ -263,8 +269,15 @@ class SpatialPlaybackEngine(
             val dsFactory: androidx.media3.datasource.DataSource.Factory = if (quark) {
                 com.pico.mydouyin.spatial.ui.QuarkDrive.current?.factory() ?: return@launch
             } else if (library) com.pico.mydouyin.spatial.ui.LibraryPlayback.factory(context,session.id) else if (smb) SmbQueue.factory(session.id) else OkHttpDataSource.Factory(if (hpp) com.pico.mydouyin.spatial.ui.HppJs.http else checkNotNull(client).http).apply {
-                if (session.headers.isNotEmpty()) {
-                    setDefaultRequestProperties(session.headers)
+                val merged=if (session.source.id=="bili") {
+                    buildMap {
+                        put("Referer","https://www.bilibili.com/")
+                        put("User-Agent","Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+                        putAll(session.headers)
+                    }
+                } else session.headers
+                if (merged.isNotEmpty()) {
+                    setDefaultRequestProperties(merged)
                 }
             }
 
