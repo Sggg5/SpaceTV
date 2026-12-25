@@ -1,0 +1,307 @@
+package com.pico.mydouyin.spatial.ui
+
+import android.os.SystemClock
+import android.view.TextureView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import com.pico.mydouyin.spatial.state.SpatialAppStore
+import com.pico.spatial.ui.design.PicoTheme
+import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
+import kotlinx.coroutines.delay
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
+
+internal data class MiniPlayerPayload(
+    val title: String,
+    val streamUrl: String,
+    val audioUrl: String = "",
+    val headers: Map<String, String> = emptyMap(),
+    val isLive: Boolean = false,
+    val startPositionMs: Long = 0L,
+    val aspectRatio: Float = 16f / 9f,
+)
+
+/**
+ * Lightweight multi-window manager for up to 2 extra independent floating mini-player windows
+ * (3 simultaneous videos total including the main player — safe for PICO hardware decoders).
+ */
+internal object MiniPlayerManager {
+    const val SLOT_1_ID = "mini-player-1"
+    const val SLOT_2_ID = "mini-player-2"
+    val SLOTS = listOf(SLOT_1_ID, SLOT_2_ID)
+
+    private val payloads = mutableStateMapOf<String, MiniPlayerPayload>()
+
+    fun activeCount(): Int = payloads.size
+
+    fun payloadFor(slotId: String): MiniPlayerPayload? = payloads[slotId]
+
+    fun clearSlot(slotId: String) {
+        payloads.remove(slotId)
+    }
+
+    fun popOutCurrent(navigator: com.pico.spatial.ui.platform.containers.SpatialNavigator) {
+        val session = SpatialAppStore.currentSession
+        if (session == null || session.streamUrl.isBlank()) {
+            SpatialAppStore.showToast("当前没有可多开的视频")
+            return
+        }
+        val slot = SLOTS.firstOrNull { it !in payloads }
+        if (slot == null) {
+            SpatialAppStore.showToast("已达上限（最多同时多开 2 个小窗）")
+            return
+        }
+        val engine = SpatialAppStore.playbackEngine
+        payloads[slot] = MiniPlayerPayload(
+            title = session.title.ifBlank { SpatialAppStore.currentCard?.title.orEmpty() },
+            streamUrl = session.streamUrl,
+            audioUrl = session.audioUrl,
+            headers = session.headers,
+            isLive = session.isLive,
+            startPositionMs = if (session.isLive) 0L else engine.positionMs.coerceAtLeast(0L),
+            aspectRatio = session.aspectRatio.takeIf { it > 0.2f } ?: (16f / 9f),
+        )
+        runCatching {
+            navigator.openWindowContainer(slot, slot)
+            SpatialAppStore.showToast("已弹出独立小窗（${payloads.size}/2），可继续在主窗选片")
+        }.onFailure {
+            payloads.remove(slot)
+            SpatialAppStore.showToast("打开小窗失败：${it.message ?: it}")
+        }
+    }
+}
+
+@Composable
+internal fun MiniPlayerWindowScreen(slotId: String) {
+    val context = LocalContext.current
+    val navigator = LocalSpatialNavigator.current
+    val payload = MiniPlayerManager.payloadFor(slotId)
+
+    if (payload == null) {
+        CinemaGlassTheme {
+            Box(
+                Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(Color(0xE610141E)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("暂无视频", color = GlassInk)
+            }
+        }
+        return
+    }
+
+    val player = remember(slotId, payload.streamUrl, payload.audioUrl) {
+        val client = OkHttpClient.Builder()
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .build()
+        val dsFactory = OkHttpDataSource.Factory(client).apply {
+            if (payload.headers.isNotEmpty()) setDefaultRequestProperties(payload.headers)
+        }
+        val msFactory = DefaultMediaSourceFactory(dsFactory)
+        val renderers = DefaultRenderersFactory(context)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+        ExoPlayer.Builder(context, renderers)
+            .setMediaSourceFactory(msFactory)
+            .build()
+            .apply {
+                val videoSource = msFactory.createMediaSource(MediaItem.fromUri(payload.streamUrl))
+                if (payload.audioUrl.isNotBlank()) {
+                    val audioSource = ProgressiveMediaSource.Factory(dsFactory)
+                        .createMediaSource(MediaItem.fromUri(payload.audioUrl))
+                    setMediaSource(MergingMediaSource(videoSource, audioSource))
+                } else {
+                    setMediaSource(videoSource)
+                }
+                // Default muted so popped-out mini windows never clash with the main player's audio.
+                volume = 0f
+                if (payload.startPositionMs > 0L && !payload.isLive) seekTo(payload.startPositionMs)
+                prepare()
+                playWhenReady = true
+            }
+    }
+
+    DisposableEffect(player) {
+        onDispose {
+            runCatching {
+                player.stop()
+                player.release()
+            }
+            MiniPlayerManager.clearSlot(slotId)
+        }
+    }
+
+    var isPlaying by remember(player) { mutableStateOf(true) }
+    var isMuted by remember(player) { mutableStateOf(true) }
+    var posMs by remember(player) { mutableStateOf(payload.startPositionMs) }
+    var durMs by remember(player) { mutableStateOf(0L) }
+    var showHud by remember { mutableStateOf(true) }
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    var lastTapMs by remember { mutableStateOf(0L) }
+
+    LaunchedEffect(player) {
+        while (true) {
+            isPlaying = player.isPlaying
+            posMs = player.currentPosition.coerceAtLeast(0L)
+            durMs = player.duration.coerceAtLeast(0L)
+            delay(400L)
+        }
+    }
+
+    LaunchedEffect(showHud, isPlaying, dragging != null) {
+        if (showHud && isPlaying && dragging == null) {
+            delay(3500L)
+            showHud = false
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color.Black),
+    ) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                TextureView(ctx).also { tv ->
+                    player.setVideoTextureView(tv)
+                }
+            },
+            update = { tv ->
+                player.setVideoTextureView(tv)
+            },
+        )
+
+        // Tap toggles floating controls; double-tap toggles play/pause.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color(0x01000000))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastTapMs <= 320L) {
+                        lastTapMs = 0L
+                        if (player.isPlaying) player.pause() else player.play()
+                    } else {
+                        lastTapMs = now
+                        showHud = !showHud
+                    }
+                },
+        )
+
+        if (showHud) {
+            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(14.dp)) {
+                CinemaGlassTheme {
+                    // Top title + close pill
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .cinemaSurface()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = payload.title.ifBlank { "独立小窗" },
+                            style = PicoTheme.typography.bodyMedium,
+                            color = GlassInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SourceChoice("关闭") {
+                            runCatching { navigator.closeWindowContainer(slotId, slotId) }
+                            MiniPlayerManager.clearSlot(slotId)
+                        }
+                    }
+                }
+            }
+
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(14.dp)) {
+                CinemaGlassTheme {
+                    // Bottom frosted glass capsule
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(22.dp))
+                            .cinemaSurface()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (!payload.isLive && durMs > 0L) {
+                            val shown = dragging?.toLong() ?: posMs.coerceIn(0L, durMs)
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(formatDurationMs(shown), style = PicoTheme.typography.bodyTiny, color = GlassInk)
+                                Box(Modifier.weight(1f)) {
+                                    FullWidthSeekBar(
+                                        value = shown.toFloat(),
+                                        valueRange = 0f..durMs.toFloat(),
+                                        onValueChange = { dragging = it },
+                                        onValueChangeFinished = {
+                                            dragging?.let { player.seekTo(it.toLong()) }
+                                            dragging = null
+                                        },
+                                    )
+                                }
+                                Text(formatDurationMs(durMs), style = PicoTheme.typography.bodyTiny, color = GlassSecondary)
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (!payload.isLive) {
+                                    SourceChoice("-10s") { player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L)) }
+                                }
+                                SourceChoice(if (isPlaying) "暂停" else "播放", true) {
+                                    if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
+                                    if (player.isPlaying) player.pause() else player.play()
+                                }
+                                if (!payload.isLive) {
+                                    SourceChoice("+10s") { player.seekTo((player.currentPosition + 10_000L).coerceAtMost(durMs.coerceAtLeast(0L))) }
+                                }
+                            }
+                            SourceChoice(if (isMuted) "静音中" else "有声", !isMuted) {
+                                isMuted = !isMuted
+                                player.volume = if (isMuted) 0f else 1f
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

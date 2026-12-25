@@ -437,9 +437,9 @@ internal fun ModeFeedWorkbench(compact:Boolean=false,
             state = gridState,
             columns = StaggeredGridCells.Fixed(cols),
             modifier = Modifier.fillMaxSize(),
-            verticalItemSpacing = 14.dp,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalItemSpacing = 18.dp,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
         ) {
             if (shelves.isNotEmpty()) {
                 shelves.forEach { shelf ->
@@ -882,22 +882,23 @@ fun MediaCardTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val ratio = card.aspect.ratio.coerceIn(0.56f, 1.85f)
+    // Balanced gallery proportions: avoid extreme 9:16 vs 16:9 height jumps in mixed feeds.
+    val ratio = card.aspect.ratio.coerceIn(0.72f, 1.78f)
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0x22FFFFFF))
+            .clip(RoundedCornerShape(16.dp))
             .spatialHoverEffect()
             .clickable(onClick = onClick)
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(bottom = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(ratio)
-                .clip(RoundedCornerShape(10.dp)),
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0x18FFFFFF)),
         ) {
             CoreAsyncImage(
                 url = card.cover,
@@ -910,10 +911,10 @@ fun MediaCardTile(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .height(48.dp)
                     .align(Alignment.BottomCenter)
                     .background(
-                        Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))),
+                        Brush.verticalGradient(listOf(Color.Transparent, Color(0x6B000000))),
                     ),
             )
 
@@ -927,10 +928,10 @@ fun MediaCardTile(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (card.isLive) Color(0xFF006646) else Color(0xE60F172A))
-                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (card.isLive) Color(0xCC0D9488) else Color(0x990F172A))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
                 ) {
                     Text(text = topBadge, style = PicoTheme.typography.bodyTiny, color = Color.White)
                 }
@@ -940,10 +941,10 @@ fun MediaCardTile(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(8.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xDD000000))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0x8F000000))
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
                 ) {
                     Text(
                         text = formatSeconds(card.durationSec),
@@ -954,27 +955,32 @@ fun MediaCardTile(
             }
         }
 
-        Text(
-            text = card.title.ifBlank { "未命名内容" },
-            style = PicoTheme.typography.bodyMedium,
-            color = GlassInk,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-
-        val meta = buildList {
-            if (card.author.isNotBlank()) add(card.author)
-            if (card.subtitle.isNotBlank()) add(card.subtitle)
-            if (card.score.isNotBlank()) add("★ ${card.score}")
-        }.joinToString(" · ")
-        if (meta.isNotBlank()) {
+        Column(
+            modifier = Modifier.padding(horizontal = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             Text(
-                text = meta,
-                style = PicoTheme.typography.bodyTiny,
-                color = GlassSecondary,
-                maxLines = 1,
+                text = card.title.ifBlank { "未命名内容" },
+                style = PicoTheme.typography.bodyMedium,
+                color = GlassInk,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+
+            val meta = buildList {
+                if (card.author.isNotBlank()) add(card.author)
+                if (card.subtitle.isNotBlank()) add(card.subtitle)
+                if (card.score.isNotBlank()) add("★ ${card.score}")
+            }.joinToString(" · ")
+            if (meta.isNotBlank()) {
+                Text(
+                    text = meta,
+                    style = PicoTheme.typography.bodyTiny,
+                    color = GlassSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

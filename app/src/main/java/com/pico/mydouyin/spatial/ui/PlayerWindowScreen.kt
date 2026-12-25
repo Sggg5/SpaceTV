@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -333,13 +334,20 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                             .padding(top=if(captionPosition==0) 36.dp else 0.dp,
                                 bottom=if(captionPosition!=2) 0.dp else if(visible) 310.dp else 35.dp))
                         if (visible) {
-                            Column(
-                                Modifier.align(Alignment.BottomCenter)
+                            Box(
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .widthIn(max = 1120.dp)
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                                    .clip(RoundedCornerShape(32.dp))
-                                    .background(GlassTint)
+                                    .padding(horizontal = 24.dp, vertical = 18.dp),
                             ) {
+                                CinemaGlassTheme {
+                                    Column(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(26.dp))
+                                            .cinemaSurface()
+                                    ) {
                                 var options by remember { mutableStateOf(false) }
                                 if (editingFormat) {
                                     SourceFormatOptions(probe,layout,autoImmersive,{
@@ -444,8 +452,9 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                         }
                                     },
                                 )
+                                    }
+                                }
                             }
-
                         }
                     }
                 }
@@ -767,8 +776,8 @@ private fun PlaybackControls(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (route == StereoRoute.PICO) {
             androidx.compose.foundation.layout.FlowRow(
@@ -901,6 +910,17 @@ private fun PlaybackControls(
                     ),
                     size = ButtonDefaults.Small,
                 ) { Text("画质", color = GlassInk) }
+
+                val popNav = LocalSpatialNavigator.current
+                val popCount = MiniPlayerManager.activeCount()
+                Button(
+                    onClick = { MiniPlayerManager.popOutCurrent(popNav) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (popCount > 0) GlassActive else GlassButton,
+                        contentColor = GlassInk,
+                    ),
+                    size = ButtonDefaults.Small,
+                ) { Text(if (popCount > 0) "多开($popCount)" else "多开", color = GlassInk) }
 
                 Button(
                     onClick = { onProjection(true) },

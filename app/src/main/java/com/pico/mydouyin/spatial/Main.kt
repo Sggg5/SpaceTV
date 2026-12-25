@@ -47,6 +47,23 @@ fun mainApp(scope: SpatialAppScope) = with(scope) {
         }
     }
 
+    com.pico.mydouyin.spatial.ui.MiniPlayerManager.SLOTS.forEach { slotId ->
+        WindowContainer(
+            id = slotId,
+            form = Form.Planar,
+            defaultSize = WindowContainerSize(width = 960.dp, height = 540.dp),
+            resizeType = ContainerResizeType.ContentSize,
+            defaultResizeRestriction = ContainerResizeRestriction.UniformResizable,
+            worldScale = WorldScale.Fixed,
+            enableMaterialBackground = false,
+            placement = { Placement.none() },
+        ) {
+            GlassTheme {
+                com.pico.mydouyin.spatial.ui.MiniPlayerWindowScreen(slotId = slotId)
+            }
+        }
+    }
+
     WindowContainer(
         id = SpatialAppStore.DRAWER_WINDOW_ID,
         form = Form.Planar,
