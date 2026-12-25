@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -127,6 +128,8 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
         ) {
             DiscoveryHeader(
                 selectedTab = selectedTab,
+                sourcePage = sourcePage,
+                onSelectSourcePage = { sourcePage = it },
                 onOpenPlayer = {
                     navigator.openWindowContainer(
                         SpatialAppStore.PLAYER_WINDOW_ID,
@@ -193,15 +196,9 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
                 when (selectedTab) {
                     PrimaryTab.BROWSER -> BrowserWorkbench(smbRefresh, openCardInPlayer)
                     PrimaryTab.SMB -> LibraryWorkbench(smbRefresh, openCardInPlayer)
-                    PrimaryTab.TVBOX -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SourceChoice("TVBox", sourcePage == "TVBox") { sourcePage = "TVBox" }
-                            SourceChoice("HGhub", sourcePage == "HGhub") { sourcePage = "HGhub" }
-                        }
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            if (sourcePage == "HGhub") HppWorkbench(hppRefresh, openCardInPlayer)
-                            else ModeFeedWorkbench(onPlay = openCardInPlayer)
-                        }
+                    PrimaryTab.TVBOX -> Box(Modifier.fillMaxSize()) {
+                        if (sourcePage == "HGhub") HppWorkbench(hppRefresh, openCardInPlayer)
+                        else ModeFeedWorkbench(onPlay = openCardInPlayer)
                     }
                     PrimaryTab.SEARCH -> SearchWorkbench(onPlay = openCardInPlayer)
                     PrimaryTab.MINE -> MineWorkbench(onPlay = openCardInPlayer)
@@ -230,34 +227,62 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
 @Composable
 private fun DiscoveryHeader(
     selectedTab: PrimaryTab,
+    sourcePage: String,
+    onSelectSourcePage: (String) -> Unit,
     onOpenPlayer: () -> Unit,
     onRefresh: () -> Unit,
 ) {
+    val channels = SpatialAppStore.channels
+    val selectedChannel = SpatialAppStore.selectedChannel
+
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row( modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        // Left: category/channel options inline in the top bar (old top-left title removed).
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val accent = selectedTab.mode?.fallbackAccent ?: 0xFF3B82F6L
-            Box(
-                modifier = Modifier
-                    .size(12.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color(accent)),
-            )
-            Text(
-                text = "空间TV · ${selectedTab.title}",
-                style = PicoTheme.typography.headlineMedium,
-                color = GlassInk,
-            )
+            if (selectedTab == PrimaryTab.TVBOX) {
+                SourceChoice("TVBox", sourcePage == "TVBox") { onSelectSourcePage("TVBox") }
+                SourceChoice("HGhub", sourcePage == "HGhub") { onSelectSourcePage("HGhub") }
+            }
+            val showChannels = selectedTab.mode != null &&
+                !(selectedTab == PrimaryTab.TVBOX && sourcePage == "HGhub") &&
+                channels.isNotEmpty()
+            if (showChannels) {
+                LazyRow(
+                    modifier = Modifier.weight(1f, fill = false),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(end = 8.dp),
+                ) {
+                    items(channels, key = { it.id }) { ch ->
+                        val active = selectedChannel?.id == ch.id
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (active) GlassActive else Color(0x24FFFFFF))
+                                .spatialHoverEffect()
+                                .clickable { SpatialAppStore.selectChannel(ch) }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = ch.title,
+                                style = PicoTheme.typography.labelLarge,
+                                color = GlassInk,
+                            )
+                        }
+                    }
+                }
+            }
             val currentTitle = SpatialAppStore.currentSession?.title
             if (!currentTitle.isNullOrBlank()) {
                 Box(
                     modifier = Modifier
+                        .widthIn(max = 220.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0x28FFFFFF))
                         .spatialHoverEffect()
@@ -317,8 +342,8 @@ internal fun ModeFeedWorkbench(compact:Boolean=false,
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Channel tabs
-        if (channels.isNotEmpty()) {
+        // Channel tabs (only shown inside compact cinema side-panel; main window renders them in DiscoveryHeader)
+        if (compact && channels.isNotEmpty()) {
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(end = 12.dp),
