@@ -75,6 +75,25 @@ internal fun CaptionOptions() {
                     }
                 }
             }
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                SourceChoice(if(captions.speakEnabled) "语音朗读 · 开" else "语音朗读 · 关",captions.speakEnabled) {
+                    captions.updateSpeakEnabled(!captions.speakEnabled)
+                }
+                if(captions.speakEnabled) {
+                    SourceChoice("语速 · ${captions.speakSpeed}x") {
+                        captions.cycleSpeakSpeed()
+                    }
+                    SourceChoice("音色 · ${captions.speakVoiceLabel}") {
+                        captions.cycleSpeakVoice()
+                    }
+                    SourceChoice(if(captions.duckVideoAudio) "原声压低 · 开" else "原声压低 · 关",captions.duckVideoAudio) {
+                        captions.updateDuckVideoAudio(!captions.duckVideoAudio)
+                    }
+                }
+            }
+            if(captions.speakStatus.isNotEmpty()) {
+                Text(captions.speakStatus,color=GlassSecondary)
+            }
         }
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             SourceChoice("无背景",captions.backgroundIndex==0) {

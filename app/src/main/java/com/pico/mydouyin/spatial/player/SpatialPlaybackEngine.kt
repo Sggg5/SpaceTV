@@ -96,7 +96,16 @@ class SpatialPlaybackEngine(
     var danmakuEnabled by mutableStateOf(true)
         private set
 
-    internal val captions = LiveCaptions(context, scope)
+    private var captionDucking = false
+    private fun applyEffectiveVolume() {
+        val gain = currentSession?.volumeGain ?: 1f
+        val duck = if (captionDucking) 0.28f else 1f
+        player?.volume = if (isMuted) 0f else (volume * gain * duck).coerceIn(0f, 1f)
+    }
+    internal val captions = LiveCaptions(context, scope) { duck ->
+        captionDucking = duck
+        applyEffectiveVolume()
+    }
     private var player: ExoPlayer? = null
     internal val mediaTracks = MediaTracks { player }
     internal val smbCaptions = SmbCaptions(scope) { player?.currentPosition ?: positionMs }
@@ -132,7 +141,7 @@ class SpatialPlaybackEngine(
         exo.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
-                if(playing) progressEnded=false
+                if(playing) progressEnded=false else captions.pauseSpeech()
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -193,7 +202,8 @@ class SpatialPlaybackEngine(
         })
 
         (projectionSurface ?: attachedSurface)?.let { exo.setVideoSurface(it) }
-        exo.volume = if (isMuted) 0f else volume
+        val gain = currentSession?.volumeGain ?: 1f
+        exo.volume = if (isMuted) 0f else (volume * gain * if (captionDucking) 0.28f else 1f).coerceIn(0f, 1f)
         exo.playbackParameters = PlaybackParameters(playbackSpeed)
         player = exo
         systemMedia=runCatching { SystemMedia(context,this) }.getOrNull()
@@ -329,7 +339,7 @@ class SpatialPlaybackEngine(
                 exo.seekTo(session.resumePositionSec * 1000L)
             }
             exo.playbackParameters = PlaybackParameters(playbackSpeed)
-            exo.volume = if (isMuted) 0f else (volume * session.volumeGain).coerceIn(0f, 1f)
+            exo.volume = if (isMuted) 0f else (volume * session.volumeGain * if (captionDucking) 0.28f else 1f).coerceIn(0f, 1f)
             exo.prepare()
             exo.playWhenReady = true
             captions.bind(exo,session.isLive) {
@@ -377,6 +387,7 @@ class SpatialPlaybackEngine(
 
     fun pause() {
         captions.cancelResume()
+        captions.pauseSpeech()
         scope.launch(Dispatchers.Main.immediate) {
             player?.let {
                 if (it.playWhenReady) {
@@ -423,8 +434,7 @@ class SpatialPlaybackEngine(
     fun toggleMute() {
         isMuted = !isMuted
         scope.launch(Dispatchers.Main.immediate) {
-            val gain = currentSession?.volumeGain ?: 1f
-            player?.volume = if (isMuted) 0f else (volume * gain).coerceIn(0f, 1f)
+            applyEffectiveVolume()
         }
     }
 
@@ -432,8 +442,7 @@ class SpatialPlaybackEngine(
         volume = newVol.coerceIn(0f, 1f)
         if (volume > 0f && isMuted) isMuted = false
         scope.launch(Dispatchers.Main.immediate) {
-            val gain = currentSession?.volumeGain ?: 1f
-            player?.volume = if (isMuted) 0f else (volume * gain).coerceIn(0f, 1f)
+            applyEffectiveVolume()
         }
     }
 

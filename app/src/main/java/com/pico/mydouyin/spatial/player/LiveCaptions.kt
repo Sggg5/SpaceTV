@@ -19,7 +19,11 @@ internal enum class CaptionMode(val label:String) {
     OFF("关闭"), LOCAL("本地听写"), BOTH("双语"), TRANSLATED("仅译文")
 }
 
-internal class LiveCaptions(private val context:Context,private val scope:CoroutineScope) {
+internal class LiveCaptions(
+    private val context:Context,
+    private val scope:CoroutineScope,
+    private val onDuckChanged:(Boolean)->Unit = {},
+) {
     private val preferences=context.getSharedPreferences("caption_appearance",Context.MODE_PRIVATE)
     var mode by mutableStateOf(runCatching { CaptionMode.valueOf(preferences.getString("mode",CaptionMode.OFF.name).orEmpty()) }.getOrDefault(CaptionMode.OFF))
         private set
@@ -37,6 +41,39 @@ internal class LiveCaptions(private val context:Context,private val scope:Corout
         private set
     var positionIndex by mutableIntStateOf(preferences.getInt("position",2).coerceIn(0,2))
         private set
+    var speakEnabled by mutableStateOf(preferences.getBoolean("speak_enabled",false))
+        private set
+    var speakSpeed by mutableFloatStateOf(preferences.getFloat("speak_speed",1.15f).coerceIn(0.9f,1.5f))
+        private set
+    var speakVoiceIndex by mutableIntStateOf(preferences.getInt("speak_voice",0).coerceIn(0,CaptionSpeaker.VOICES.lastIndex))
+        private set
+    var duckVideoAudio by mutableStateOf(preferences.getBoolean("duck_video",true))
+        private set
+    val speakStatus:String get() = speaker.status
+    val speakVoiceLabel:String get() = CaptionSpeaker.VOICES[speakVoiceIndex].first
+    private val speaker=CaptionSpeaker(context,scope) { ducking -> onDuckChanged(ducking && duckVideoAudio) }
+    private var lastSpokenCue:Cue?=null
+    fun updateSpeakEnabled(enabled:Boolean) {
+        speakEnabled=enabled
+        preferences.edit().putBoolean("speak_enabled",enabled).apply()
+        if(enabled) speaker.ensureReady() else speaker.stopSpeaking()
+    }
+    fun cycleSpeakSpeed() {
+        val steps=listOf(1.0f,1.15f,1.3f,1.5f)
+        val idx=steps.indexOfFirst { kotlin.math.abs(it-speakSpeed)<0.03f }
+        speakSpeed=steps[(idx+1)%steps.size]
+        preferences.edit().putFloat("speak_speed",speakSpeed).apply()
+    }
+    fun cycleSpeakVoice() {
+        speakVoiceIndex=(speakVoiceIndex+1)%CaptionSpeaker.VOICES.size
+        preferences.edit().putInt("speak_voice",speakVoiceIndex).apply()
+    }
+    fun updateDuckVideoAudio(enabled:Boolean) {
+        duckVideoAudio=enabled
+        preferences.edit().putBoolean("duck_video",enabled).apply()
+        if(!enabled) onDuckChanged(false)
+    }
+    fun pauseSpeech() { speaker.stopSpeaking() }
     fun appearance(size:Int=sizeIndex,background:Int=backgroundIndex,position:Int=positionIndex) {
         sizeIndex=size
         backgroundIndex=background
@@ -96,6 +133,7 @@ internal class LiveCaptions(private val context:Context,private val scope:Corout
         resume=false
         player=null
         factory=null
+        speaker.stopSpeaking()
         select(CaptionMode.OFF)
     }
     fun cancelResume() { resume=false }
@@ -112,6 +150,8 @@ internal class LiveCaptions(private val context:Context,private val scope:Corout
         line=""
         status=""
         cues.clear()
+        lastSpokenCue=null
+        speaker.stopSpeaking()
         complete=false
         aheadMs=0
     }
@@ -121,6 +161,7 @@ internal class LiveCaptions(private val context:Context,private val scope:Corout
         readyUntil=cursor
         if(mode==CaptionMode.OFF || factory==null) {
             if(mode!=CaptionMode.OFF && player!=null) status="直播无法提前听译"
+            speaker.stopSpeaking()
             resumeIfNeeded()
             scope.launch(Dispatchers.Default) {
                 models.lock()
@@ -204,6 +245,25 @@ internal class LiveCaptions(private val context:Context,private val scope:Corout
             mode==CaptionMode.TRANSLATED -> cue.translation
             else -> cue.text+"\n"+cue.translation
         }
+        if(!speakEnabled || japaneseTarget || mode==CaptionMode.OFF) {
+            return
+        }
+        if(player?.isPlaying!=true) {
+            speaker.stopSpeaking()
+            return
+        }
+        if(cue!=null && cue!==lastSpokenCue) {
+            val spoken=when {
+                cue.translation.isNotBlank() -> cue.translation
+                mode==CaptionMode.LOCAL -> cue.text
+                else -> ""
+            }
+            if(spoken.isNotBlank()) {
+                lastSpokenCue=cue
+                val sid=CaptionSpeaker.VOICES[speakVoiceIndex].second
+                speaker.speak(spoken,sid,speakSpeed,(cue.end-position).coerceAtLeast(800L))
+            }
+        }
     }
     private suspend fun recognize(samples:FloatArray,source:String):Pair<String,String> {
         models.lock()
@@ -244,7 +304,13 @@ internal class LiveCaptions(private val context:Context,private val scope:Corout
         val target=if(japaneseTarget) "ja" else "zh-CN"
         if(lang==target) return
         val key="$lang/$target/"+cue.text
-        cache.get(key)?.let { cue.translation=it;return }
+        cache.get(key)?.let {
+            cue.translation=it
+            if(speakEnabled && !japaneseTarget && it.isNotBlank()) {
+                speaker.prefetch(it,CaptionSpeaker.VOICES[speakVoiceIndex].second,speakSpeed)
+            }
+            return
+        }
         cue.pending=true
         launch {
             try {
@@ -255,7 +321,12 @@ internal class LiveCaptions(private val context:Context,private val scope:Corout
                         val localResult=withContext(Dispatchers.Default) { offlineMt.translate(cue.text,pair) }
                         if(!localResult.isNullOrBlank()) {
                             cache.put(key,localResult)
-                            if(localResult!=cue.text) cue.translation=localResult
+                            if(localResult!=cue.text) {
+                                cue.translation=localResult
+                                if(speakEnabled && !japaneseTarget) {
+                                    speaker.prefetch(localResult,CaptionSpeaker.VOICES[speakVoiceIndex].second,speakSpeed)
+                                }
+                            }
                             return@launch
                         }
                     }
@@ -274,7 +345,12 @@ internal class LiveCaptions(private val context:Context,private val scope:Corout
                         }
                     }
                     cache.put(key,translated)
-                    if(translated!=cue.text) cue.translation=translated
+                    if(translated!=cue.text) {
+                        cue.translation=translated
+                        if(speakEnabled && !japaneseTarget) {
+                            speaker.prefetch(translated,CaptionSpeaker.VOICES[speakVoiceIndex].second,speakSpeed)
+                        }
+                    }
                 }
             } catch(e:CancellationException) { throw e }
             catch(_:Exception) { cue.failed=true }
