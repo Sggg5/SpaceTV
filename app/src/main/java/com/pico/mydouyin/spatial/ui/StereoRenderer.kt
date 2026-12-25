@@ -572,7 +572,7 @@ internal class StereoRenderer(
                 vec3 mx=max(c,max(max(n,s),max(e,w)));
                 // Stronger where local contrast is moderate; backs off near clipped/flat edges.
                 vec3 amp=sqrt(clamp(min(mn,2.-mx)/max(mx,vec3(1.e-4)),0.,1.));
-                vec3 weight=amp*(-1./mix(8.,5.,.72));
+                vec3 weight=amp*(-1./mix(8.,5.,.55));
                 vec3 outRgb=(c+(n+s+e+w)*weight)/(1.+4.*weight);
                 return clamp(outRgb,mn,mx);
             }

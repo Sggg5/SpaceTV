@@ -119,7 +119,7 @@ internal fun ProjectionScreen() {
     val video=remember { Entity() }
     val prefs=LocalContext.current.getSharedPreferences("projection",android.content.Context.MODE_PRIVATE)
     LaunchedEffect(key,source,view.projection) {
-        val savedEnhance=prefs.getInt("enhance",0).coerceIn(0,4)
+        val savedEnhance=prefs.getInt("enhance",1).coerceIn(0,4)
         val savedInterpMode=prefs.getInt("interpMode",if(prefs.getBoolean("interp",false)) 1 else 0).coerceIn(0,2)
         val savedGlow=if(view.projection==Projection.CINEMA) prefs.getFloat("glow",.85f) else view.eyes.glow
         val savedGlowStyle=prefs.getInt("glowStyle",0).coerceIn(0,4)
