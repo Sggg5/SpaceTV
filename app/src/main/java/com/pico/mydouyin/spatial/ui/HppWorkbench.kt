@@ -25,6 +25,20 @@ internal fun SourceChoice(label:String,active:Boolean=false,click:()->Unit) {
 }
 
 @Composable
+internal fun SourceIconChoice(iconRes:Int,contentDescription:String,active:Boolean=false,click:()->Unit) {
+    Button(modifier=Modifier.cinemaKey(active),onClick=click,size=ButtonDefaults.Small,colors=ButtonDefaults.buttonColors(
+        containerColor=if(active) GlassActive else GlassButton,contentColor=GlassInk
+    )) {
+        Icon(
+            painter=androidx.compose.ui.res.painterResource(iconRes),
+            contentDescription=contentDescription,
+            tint=GlassInk,
+            modifier=Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
 internal fun HppWorkbench(refresh:Int,onPlay:(MediaCard,List<MediaCard>)->Unit) {
     val context=LocalContext.current.applicationContext
     val repo=remember { HppSources(context) }

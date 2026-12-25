@@ -304,9 +304,9 @@ internal fun BrowserWorkbench(refresh: Int, onPlay: (MediaCard, List<MediaCard>)
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SourceChoice("←") { if (canBack) webViewRef?.goBack() }
-            SourceChoice("→") { if (canForward) webViewRef?.goForward() }
-            SourceChoice(if (loading) "×" else "↻") {
+            SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_back,"后退") { if (canBack) webViewRef?.goBack() }
+            SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_forward,"前进") { if (canForward) webViewRef?.goForward() }
+            SourceIconChoice(if (loading) com.pico.mydouyin.spatial.R.drawable.ic_ctrl_exit else com.pico.mydouyin.spatial.R.drawable.ic_refresh,if (loading) "停止" else "刷新") {
                 if (loading) webViewRef?.stopLoading()
                 else if (currentUrl.isNotEmpty()) webViewRef?.reload()
             }
@@ -327,14 +327,14 @@ internal fun BrowserWorkbench(refresh: Int, onPlay: (MediaCard, List<MediaCard>)
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (currentUrl.isNotEmpty()) {
-                SourceChoice("主页") {
+                SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_home,"主页") {
                     currentUrl = ""
                     addressInput = ""
                     sniffed.clear()
                     showMediaList = false
                 }
             }
-            SourceChoice(if (desktopMode) "桌面版: 开" else "桌面版: 关", desktopMode) {
+            SourceChoice(if (desktopMode) "桌面" else "移动", desktopMode) {
                 desktopMode = !desktopMode
                 webViewRef?.let { wv ->
                     wv.settings.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else defaultUa
@@ -343,31 +343,35 @@ internal fun BrowserWorkbench(refresh: Int, onPlay: (MediaCard, List<MediaCard>)
                     if (currentUrl.isNotEmpty()) wv.reload()
                 }
             }
-            SourceChoice("缩小") {
+            SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_zoom_out,"缩小") {
                 zoomPct = (zoomPct - 15).coerceAtLeast(80)
                 val z = zoomPct / 100f
                 webViewRef?.evaluateJavascript("window.__spaceTvZoom && window.__spaceTvZoom($z);", null)
             }
             Text("$zoomPct%", color = GlassSecondary)
-            SourceChoice("放大") {
+            SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_zoom_in,"放大") {
                 zoomPct = (zoomPct + 15).coerceAtMost(180)
                 val z = zoomPct / 100f
                 webViewRef?.evaluateJavascript("window.__spaceTvZoom && window.__spaceTvZoom($z);", null)
             }
-            SourceChoice("上翻") {
+            SourceChoice("▲") {
                 webViewRef?.evaluateJavascript("window.__spaceTvScroll && window.__spaceTvScroll(-1);", null)
             }
-            SourceChoice("下翻") {
+            SourceChoice("▼") {
                 webViewRef?.evaluateJavascript("window.__spaceTvScroll && window.__spaceTvScroll(1);", null)
             }
             if (currentUrl.isNotEmpty()) {
-                SourceChoice(if (isBookmarked) "★ 已收藏" else "☆ 收藏", isBookmarked) {
+                SourceIconChoice(
+                    if (isBookmarked) com.pico.mydouyin.spatial.R.drawable.ic_ctrl_bookmark_filled else com.pico.mydouyin.spatial.R.drawable.ic_ctrl_bookmark,
+                    if (isBookmarked) "取消收藏" else "收藏",
+                    isBookmarked
+                ) {
                     val next = if (isBookmarked) bookmarks.filterNot { it.url == currentUrl }
                     else listOf(BrowserBookmark(pageTitle.ifBlank { currentUrl }, currentUrl)) + bookmarks
                     bookmarks = next
                     saveBookmarks(ctx, next)
                 }
-                SourceChoice("扫描视频") {
+                SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_tab_search,"扫描视频") {
                     webViewRef?.evaluateJavascript("window.__spaceTvScan && window.__spaceTvScan();", null)
                 }
             }
