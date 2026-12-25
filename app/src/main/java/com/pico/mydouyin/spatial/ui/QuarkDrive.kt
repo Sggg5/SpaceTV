@@ -86,6 +86,7 @@ internal class QuarkDrive {
     private val media=http.newBuilder().followSslRedirects(true).callTimeout(0,TimeUnit.SECONDS).readTimeout(30,TimeUnit.SECONDS).build()
     fun factory()=OkHttpDataSource.Factory(media).setDefaultRequestProperties(mapOf(
         "Referer" to PAN,
+        "Origin" to "https://pan.quark.cn",
         "User-Agent" to userAgent,
     ))
     var placeId=prefix
@@ -116,17 +117,22 @@ internal class QuarkDrive {
     private suspend fun call(url:String,args:Map<String,String>,body:JsonObject?=null):JsonObject=withContext(Dispatchers.IO) {
         val b=url.toHttpUrl().newBuilder()
         args.forEach { (k,v)-> b.addQueryParameter(k,v) }
-        val req=Request.Builder().url(b.build()).header("Referer",PAN).header("User-Agent",userAgent).header("Accept","application/json")
+        val req=Request.Builder().url(b.build())
+            .header("Referer",PAN)
+            .header("Origin","https://pan.quark.cn")
+            .header("User-Agent",userAgent)
+            .header("Accept","application/json")
         if(body!=null) req.post(body.toString().toRequestBody("application/json".toMediaType()))
         try {
             http.newCall(req.build()).execute().use { r ->
-                check(r.isSuccessful) { "夸克请求失败（${r.code}）" }
+                check(r.isSuccessful) { "夸克请求失败（HTTP ${r.code}）" }
                 val bytes=checkNotNull(r.body).byteStream().readNBytes(4194305)
                 check(bytes.size<=4194304)
                 Json.parseToJsonElement(bytes.decodeToString()).jsonObject
             }
         } catch(e:CancellationException) { throw e }
-        catch(e:Exception) { error("无法访问夸克，请检查网络或稍后重试") }
+        catch(e:IllegalStateException) { throw e }
+        catch(e:Exception) { error("无法访问夸克（${e.javaClass.simpleName}${e.message?.take(60)?.let { "：$it" }.orEmpty()}）") }
     }
     private suspend fun cas(path:String,extra:Map<String,String> = emptyMap()) =
         call(CAS+path,mapOf("client_id" to "532","v" to "1.2","request_id" to UUID.randomUUID().toString())+extra)
