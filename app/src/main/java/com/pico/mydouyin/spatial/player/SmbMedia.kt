@@ -57,12 +57,14 @@ internal class SmbLocation(address:String) {
                     } else if (subtitlesOnly) {
                         if (folder || ext !in SubtitleMatch.extensions) return@mapNotNull null
                     } else if (!folder && !(metadata && name.endsWith(".nfo",true)) && ext !in extensions) return@mapNotNull null
-                    Entry(name,folder,if(path.isEmpty()) name else "$path/$name")
+                    val mtime = runCatching { it.lastModified() }.getOrDefault(0L)
+                    val length = if (folder) 0L else runCatching { it.length() }.getOrDefault(0L)
+                    Entry(name,folder,if(path.isEmpty()) name else "$path/$name",mtime,length)
                 }}.sortedWith(compareBy<Entry>({!it.folder},{it.name.lowercase()}))
             }
         } finally { ctx.close() }
     }
-    class Entry(val name:String,val folder:Boolean,val path:String)
+    class Entry(val name:String,val folder:Boolean,val path:String,val lastModified:Long=0L,val size:Long=0L)
     companion object {
         private data class Account(val domain:String,val user:String,val password:String)
         private val accounts=java.util.concurrent.ConcurrentHashMap<String,Account>()

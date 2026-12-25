@@ -39,6 +39,25 @@ internal fun SmbWorkbench(refresh:Int,addFolder:(String)->Unit,onPlay:(MediaCard
     val scope=rememberCoroutineScope()
     val context=androidx.compose.ui.platform.LocalContext.current.applicationContext
     val places=rememberPlaces("smb")
+    var sortBy by remember { mutableStateOf(places.prefs.getString("smb_sort_by", "name") ?: "name") }
+    var sortAsc by remember { mutableStateOf(places.prefs.getBoolean("smb_sort_asc", true)) }
+    val sortedEntries = remember(entries, sortBy, sortAsc) {
+        val comparator = when (sortBy) {
+            "time" -> {
+                val base = compareBy<SmbLocation.Entry>({ it.lastModified }, { it.name.lowercase() })
+                if (sortAsc) base else base.reversed()
+            }
+            "size" -> {
+                val base = compareBy<SmbLocation.Entry>({ it.size }, { it.name.lowercase() })
+                if (sortAsc) base else base.reversed()
+            }
+            else -> {
+                val base = compareBy<SmbLocation.Entry> { it.name.lowercase() }
+                if (sortAsc) base else base.reversed()
+            }
+        }
+        entries.sortedWith(compareBy<SmbLocation.Entry> { !it.folder }.then(comparator))
+    }
     var scanning by remember { mutableStateOf(places.last()==null) }
     var devices by remember { mutableStateOf(emptyMap<String,String>()) }
     var scanned by remember { mutableStateOf(false) }
@@ -153,6 +172,21 @@ internal fun SmbWorkbench(refresh:Int,addFolder:(String)->Unit,onPlay:(MediaCard
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                 )
+                SourceChoice("排序：${when (sortBy) { "time" -> "时间"; "size" -> "大小"; else -> "名称" }}") {
+                    val nextBy = when (sortBy) {
+                        "name" -> "time"
+                        "time" -> "size"
+                        else -> "name"
+                    }
+                    val nextAsc = nextBy == "name"
+                    sortBy = nextBy
+                    sortAsc = nextAsc
+                    places.prefs.edit().putString("smb_sort_by", nextBy).putBoolean("smb_sort_asc", nextAsc).apply()
+                }
+                SourceChoice(if (sortAsc) "↑" else "↓") {
+                    sortAsc = !sortAsc
+                    places.prefs.edit().putBoolean("smb_sort_asc", sortAsc).apply()
+                }
                 if(path.isNotEmpty() && !busy) SourceIconChoice(R.drawable.ic_ctrl_folder_add,"加入资源库",true) { addFolder("smb://"+host.host+"/"+path) }
                 SourceIconChoice(R.drawable.ic_ctrl_server,"更换服务器") { if(!busy) { places.save(null);server=null; entries=emptyList(); error=""; scanning=true } }
             }
@@ -162,7 +196,7 @@ internal fun SmbWorkbench(refresh:Int,addFolder:(String)->Unit,onPlay:(MediaCard
             val grid=savedGrid(places.prefs,host.host+"/"+path)
             if(entries.isEmpty()) Text(if(path.isEmpty()) "未列出共享，请点更换服务器并补充共享名" else "没有可浏览的文件夹或视频",color=GlassSecondary)
             LazyVerticalGrid(state=grid, columns=GridCells.Adaptive(205.dp), modifier=Modifier.weight(1f).fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(12.dp), verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                items(entries,key={it.path}) { entry ->
+                items(sortedEntries,key={it.path}) { entry ->
                     val mark=FilePlace(host.host,listOf(host.root,if(entry.folder) entry.path else path),entry.name,if(entry.folder) "" else entry.path)
                     SmbTile(
                         title = entry.name,
@@ -174,7 +208,7 @@ internal fun SmbWorkbench(refresh:Int,addFolder:(String)->Unit,onPlay:(MediaCard
                     ) {
                         if(entry.folder) browse(host,entry.path)
                         else {
-                            val cards=SmbQueue.prepare(host,entries)
+                            val cards=SmbQueue.prepare(host,sortedEntries)
                             onPlay(cards.first { it.title==entry.name },cards)
                         }
                     }

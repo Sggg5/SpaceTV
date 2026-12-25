@@ -158,12 +158,13 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
                         val active = selectedTab == tab
                         Box(
                             modifier = Modifier
-                                .width(74.dp)
+                                .widthIn(min = 74.dp)
                                 .height(70.dp)
                                 .clip(RoundedCornerShape(28.dp))
                                 .background(if (active) GlassActive else Color.Transparent)
                                 .spatialHoverEffect()
-                                .clickable { SpatialAppStore.selectPrimaryTab(tab) },
+                                .clickable { SpatialAppStore.selectPrimaryTab(tab) }
+                                .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
@@ -181,6 +182,7 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
                                 style = PicoTheme.typography.labelSmall,
                                 color = GlassInk,
                                 maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .padding(bottom = 6.dp)
