@@ -724,17 +724,21 @@ internal class StereoRenderer(
                     color.rgb=displayRGB(color.rgb);
                     if(alphaMode==3 && rvmReady==1){
                         vec2 muv=clamp(vec2(local.x,1.-local.y),0.,1.);
-                        // Edge-aware 5-tap feather + shrink matching actual active matte texel size.
-                        vec2 ms=rvmStep;
-                        float m0=texture2D(rvmMap,muv).r;
-                        float m1=texture2D(rvmMap,clamp(muv+vec2(ms.x,0.),0.,1.)).r;
-                        float m2=texture2D(rvmMap,clamp(muv-vec2(ms.x,0.),0.,1.)).r;
-                        float m3=texture2D(rvmMap,clamp(muv+vec2(0.,ms.y),0.,1.)).r;
-                        float m4=texture2D(rvmMap,clamp(muv-vec2(0.,ms.y),0.,1.)).r;
-                        float m=(m0*2.+m1+m2+m3+m4)/6.;
-                        float lo=clamp(alphaEdge,.22,.58);
-                        float a=smoothstep(lo,lo+.12,m);
-                        if(a<.04) a=0.;
+                        // Soft 9-tap Gaussian-weighted matte filter + wide feather for natural hair/body edges.
+                        vec2 ms=rvmStep*1.35;
+                        float m0=texture2D(rvmMap,muv).r*4.;
+                        float m1=texture2D(rvmMap,clamp(muv+vec2(ms.x,0.),0.,1.)).r*2.;
+                        float m2=texture2D(rvmMap,clamp(muv-vec2(ms.x,0.),0.,1.)).r*2.;
+                        float m3=texture2D(rvmMap,clamp(muv+vec2(0.,ms.y),0.,1.)).r*2.;
+                        float m4=texture2D(rvmMap,clamp(muv-vec2(0.,ms.y),0.,1.)).r*2.;
+                        float m5=texture2D(rvmMap,clamp(muv+vec2(ms.x,ms.y),0.,1.)).r;
+                        float m6=texture2D(rvmMap,clamp(muv+vec2(-ms.x,ms.y),0.,1.)).r;
+                        float m7=texture2D(rvmMap,clamp(muv+vec2(ms.x,-ms.y),0.,1.)).r;
+                        float m8=texture2D(rvmMap,clamp(muv+vec2(-ms.x,-ms.y),0.,1.)).r;
+                        float m=(m0+m1+m2+m3+m4+m5+m6+m7+m8)/16.;
+                        float lo=clamp(alphaEdge,.14,.50);
+                        float a=smoothstep(lo,lo+.26,m);
+                        if(a<.02) a=0.;
                         bool guardRow=(uv.y*videoScale)>=1.;
                         vec4 outC=cinemaEdge(q,color.rgb,guardRow);
                         gl_FragColor=vec4(outC.rgb*a,outC.a*a);
@@ -788,16 +792,20 @@ internal class StereoRenderer(
                     color.rgb=displayRGB(color.rgb);
                     if(alphaMode==3 && rvmReady==1){
                         vec2 muv=clamp(vec2(local.x,1.-local.y),0.,1.);
-                        vec2 ms=rvmStep;
-                        float m0=texture2D(rvmMap,muv).r;
-                        float m1=texture2D(rvmMap,clamp(muv+vec2(ms.x,0.),0.,1.)).r;
-                        float m2=texture2D(rvmMap,clamp(muv-vec2(ms.x,0.),0.,1.)).r;
-                        float m3=texture2D(rvmMap,clamp(muv+vec2(0.,ms.y),0.,1.)).r;
-                        float m4=texture2D(rvmMap,clamp(muv-vec2(0.,ms.y),0.,1.)).r;
-                        float m=(m0*2.+m1+m2+m3+m4)/6.;
-                        float lo=clamp(alphaEdge,.22,.58);
-                        float a=smoothstep(lo,lo+.12,m);
-                        if(a<.04) a=0.;
+                        vec2 ms=rvmStep*1.35;
+                        float m0=texture2D(rvmMap,muv).r*4.;
+                        float m1=texture2D(rvmMap,clamp(muv+vec2(ms.x,0.),0.,1.)).r*2.;
+                        float m2=texture2D(rvmMap,clamp(muv-vec2(ms.x,0.),0.,1.)).r*2.;
+                        float m3=texture2D(rvmMap,clamp(muv+vec2(0.,ms.y),0.,1.)).r*2.;
+                        float m4=texture2D(rvmMap,clamp(muv-vec2(0.,ms.y),0.,1.)).r*2.;
+                        float m5=texture2D(rvmMap,clamp(muv+vec2(ms.x,ms.y),0.,1.)).r;
+                        float m6=texture2D(rvmMap,clamp(muv+vec2(-ms.x,ms.y),0.,1.)).r;
+                        float m7=texture2D(rvmMap,clamp(muv+vec2(ms.x,-ms.y),0.,1.)).r;
+                        float m8=texture2D(rvmMap,clamp(muv+vec2(-ms.x,-ms.y),0.,1.)).r;
+                        float m=(m0+m1+m2+m3+m4+m5+m6+m7+m8)/16.;
+                        float lo=clamp(alphaEdge,.14,.50);
+                        float a=smoothstep(lo,lo+.26,m);
+                        if(a<.02) a=0.;
                         gl_FragColor=vec4(color.rgb*a,a);
                         return;
                     }
