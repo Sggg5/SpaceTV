@@ -9,19 +9,6 @@ import java.io.File
 import kotlinx.coroutines.runBlocking
 
 class HppImportTest {
-    @Test fun builtinTvboxLinesLoad() {
-        assumeTrue(InstrumentationRegistry.getArguments().getString("builtinTvbox")=="yes")
-        val lines=com.pico.mydouyin.spatial.ui.loadBuiltinTvboxLines()
-        check(lines.isNotEmpty())
-        check(lines.all { it.url.startsWith("https://") || it.url.startsWith("http://") })
-    }
-    @Test fun builtInManifestLoads() {
-        assumeTrue(InstrumentationRegistry.getArguments().getString("builtinManifest")=="yes")
-        val repo=HppSources(InstrumentationRegistry.getInstrumentation().targetContext)
-        val links=repo.preview(com.pico.mydouyin.spatial.ui.BUILTIN_HPP_MANIFEST,manifestOnly=true).links
-        check(links.isNotEmpty())
-        check(links.all { it.url.startsWith("https://raw.githubusercontent.com/poisonhs/HGhub-Plugin/") })
-    }
     @Test fun verifiedImport() {
         val args=InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("importVerified")=="yes")

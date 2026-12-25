@@ -191,13 +191,6 @@ internal fun HppWorkbench(refresh:Int,onPlay:(MediaCard,List<MediaCard>)->Unit) 
         if(manage) {
             LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 item { Text("HGhub · HPP 1 视频源   仅导入可信插件，启用后可访问公网。",color=GlassInk) }
-                item {
-                    SourceChoice("查看内置 HGhub 插件清单") {
-                        input=BUILTIN_HPP_MANIFEST
-                        if(saved==BUILTIN_HPP_MANIFEST && manifest.isNotEmpty()) pending=HppPreview(links=manifest)
-                        else inspect(BUILTIN_HPP_MANIFEST)
-                    }
-                }
                 if(saved.isBlank()) item {
                     Text("填写 HTTPS 清单地址，预览后保存为订阅。每次进入 HGhub 时自动检查更新。",color=GlassSecondary)
                 } else item {

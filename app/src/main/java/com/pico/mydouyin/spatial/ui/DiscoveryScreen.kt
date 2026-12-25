@@ -493,10 +493,6 @@ private fun TvboxSourcesWorkbench() {
     val sources = SpatialAppStore.tvboxSources
     var subName by remember { mutableStateOf("") }
     var subUrl by remember { mutableStateOf("") }
-    val scope=rememberCoroutineScope()
-    var builtinLines by remember { mutableStateOf(emptyList<TvboxLine>()) }
-    var builtinBusy by remember { mutableStateOf(false) }
-    var builtinError by remember { mutableStateOf("") }
 
     Column(
         modifier = Modifier
@@ -504,28 +500,6 @@ private fun TvboxSourcesWorkbench() {
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("内置 TVBox 线路清单",style=PicoTheme.typography.titleMedium,color=GlassInk)
-        SourceChoice(if(builtinBusy) "正在加载线路…" else "加载 / 刷新内置线路",builtinLines.isNotEmpty()) {
-            if(!builtinBusy) scope.launch {
-                builtinBusy=true; builtinError=""
-                try { builtinLines=withContext(Dispatchers.IO) { loadBuiltinTvboxLines() } }
-                catch(e:CancellationException) { throw e }
-                catch(e:Exception) { builtinError="无法读取内置线路，请检查网络后重试" }
-                finally { builtinBusy=false }
-            }
-        }
-        if(builtinError.isNotEmpty()) Text(builtinError,color=GlassSecondary)
-        builtinLines.forEach { line ->
-            val exists=sources?.subscriptions.orEmpty().any { it.url==line.url }
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(line.name,color=GlassInk)
-                    Text(line.url,color=GlassSecondary,maxLines=1,overflow=TextOverflow.Ellipsis)
-                }
-                if(exists) Text("已添加",color=GlassSecondary)
-                else SourceChoice("添加") { SpatialAppStore.addTvboxSubscription(line.name,line.url) }
-            }
-        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()

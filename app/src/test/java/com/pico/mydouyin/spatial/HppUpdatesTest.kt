@@ -4,8 +4,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HppUpdatesTest {
-    @Test fun builtInSubscriptionPreservesChoice() {
-        assertEquals(BUILTIN_HPP_MANIFEST,hppSubscription(null))
+    @Test fun subscriptionDefaultsEmpty() {
+        assertEquals("",hppSubscription(null))
         assertEquals("",hppSubscription(""))
         assertEquals("https://example.com/list.json",hppSubscription(" https://example.com/list.json "))
     }
