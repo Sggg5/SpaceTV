@@ -47,9 +47,7 @@ internal data class MiniPlayerPayload(
  * (3 simultaneous videos total including the main player — safe for PICO hardware decoders).
  */
 internal object MiniPlayerManager {
-    const val SLOT_1_ID = "mini-player-1"
-    const val SLOT_2_ID = "mini-player-2"
-    val SLOTS = listOf(SLOT_1_ID, SLOT_2_ID)
+    val SLOTS = (1..5).map { "mini-player-$it" }
 
     private val payloads = mutableStateMapOf<String, MiniPlayerPayload>()
     private val players = mutableMapOf<String, ExoPlayer>()
@@ -71,13 +69,13 @@ internal object MiniPlayerManager {
         val target = positionMs.coerceAtLeast(0L)
         players.forEach { (id, p) ->
             if (id != excludeSlotId && payloads[id]?.streamUrl == streamUrl && payloads[id]?.isLive != true) {
-                if (kotlin.math.abs(p.currentPosition - target) > 600L) {
+                if (kotlin.math.abs(p.currentPosition - target) > 250L) {
                     runCatching { p.seekTo(target) }
                 }
             }
         }
         if (excludeSlotId != null && SpatialAppStore.currentSession?.streamUrl == streamUrl && SpatialAppStore.currentSession?.isLive != true) {
-            if (kotlin.math.abs(SpatialAppStore.playbackEngine.positionMs - target) > 600L) {
+            if (kotlin.math.abs(SpatialAppStore.playbackEngine.positionMs - target) > 250L) {
                 SpatialAppStore.playbackEngine.seekTo(target)
             }
         }
@@ -95,7 +93,7 @@ internal object MiniPlayerManager {
         }
         val slot = SLOTS.firstOrNull { it !in payloads }
         if (slot == null) {
-            SpatialAppStore.showToast("已达上限（最多同时多开 2 个小窗）")
+            SpatialAppStore.showToast("已达上限（最多同时多开 ${SLOTS.size} 个小窗）")
             return
         }
         val engine = SpatialAppStore.playbackEngine
@@ -110,7 +108,7 @@ internal object MiniPlayerManager {
         )
         runCatching {
             navigator.openWindowContainer(slot, slot)
-            SpatialAppStore.showToast("已弹出独立小窗（${payloads.size}/2），可继续在主窗选片")
+            SpatialAppStore.showToast("已弹出独立小窗（${payloads.size}/${SLOTS.size}），可继续在主窗选片")
         }.onFailure {
             payloads.remove(slot)
             SpatialAppStore.showToast("打开小窗失败：${it.message ?: it}")
@@ -181,7 +179,7 @@ internal fun MiniPlayerWindowScreen(slotId: String) {
                     } else {
                         payload.startPositionMs.coerceAtLeast(0L)
                     }
-                    if (target > 0L && kotlin.math.abs(player.currentPosition - target) > 600L) {
+                    if (target > 0L && kotlin.math.abs(player.currentPosition - target) > 250L) {
                         player.seekTo(target)
                     }
                 }
@@ -209,10 +207,29 @@ internal fun MiniPlayerWindowScreen(slotId: String) {
 
     LaunchedEffect(player) {
         while (true) {
+            val sameAsMain = !payload.isLive && SpatialAppStore.currentSession?.streamUrl == payload.streamUrl
+            if (sameAsMain && dragging == null && player.playbackState == Player.STATE_READY) {
+                val engine = SpatialAppStore.playbackEngine
+                if (!engine.isBuffering) {
+                    if (engine.isPlaying && !player.playWhenReady) player.play()
+                    else if (!engine.isPlaying && player.playWhenReady) player.pause()
+                }
+                val diff = engine.positionMs - player.currentPosition
+                if (kotlin.math.abs(diff) > 350L) {
+                    if (player.playbackParameters.speed != 1f) player.setPlaybackSpeed(1f)
+                    player.seekTo(engine.positionMs.coerceAtLeast(0L))
+                } else if (engine.isPlaying && kotlin.math.abs(diff) > 80L) {
+                    player.setPlaybackSpeed(if (diff > 0L) 1.05f else 0.95f)
+                } else if (player.playbackParameters.speed != 1f) {
+                    player.setPlaybackSpeed(1f)
+                }
+            } else if (!sameAsMain && player.playbackParameters.speed != 1f) {
+                player.setPlaybackSpeed(1f)
+            }
             isPlaying = player.isPlaying
             posMs = player.currentPosition.coerceAtLeast(0L)
             durMs = player.duration.coerceAtLeast(0L)
-            delay(400L)
+            delay(250L)
         }
     }
 
@@ -253,7 +270,11 @@ internal fun MiniPlayerWindowScreen(slotId: String) {
                     val now = SystemClock.elapsedRealtime()
                     if (now - lastTapMs <= 320L) {
                         lastTapMs = 0L
-                        if (player.isPlaying) player.pause() else player.play()
+                        if (SpatialAppStore.currentSession?.streamUrl == payload.streamUrl) {
+                            SpatialAppStore.playbackEngine.togglePlayPause()
+                        } else {
+                            if (player.isPlaying) player.pause() else player.play()
+                        }
                     } else {
                         lastTapMs = now
                         showHud = !showHud
@@ -339,8 +360,12 @@ internal fun MiniPlayerWindowScreen(slotId: String) {
                                     }
                                 }
                                 SourceChoice(if (isPlaying) "暂停" else "播放", true) {
-                                    if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
-                                    if (player.isPlaying) player.pause() else player.play()
+                                    if (SpatialAppStore.currentSession?.streamUrl == payload.streamUrl) {
+                                        SpatialAppStore.playbackEngine.togglePlayPause()
+                                    } else {
+                                        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
+                                        if (player.isPlaying) player.pause() else player.play()
+                                    }
                                 }
                                 if (!payload.isLive) {
                                     SourceChoice("+10s") {

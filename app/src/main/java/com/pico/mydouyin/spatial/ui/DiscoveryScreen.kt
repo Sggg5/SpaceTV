@@ -2,6 +2,9 @@ package com.pico.mydouyin.spatial.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -96,6 +99,7 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
     var hppRefresh by remember { mutableStateOf(0) }
 
     val openCardInPlayer: (MediaCard, List<MediaCard>) -> Unit = { card, queue ->
+        HoverPreviewManager.stop()
         SpatialAppStore.playCard(card, queue)
         navigator.openWindowContainer(
             SpatialAppStore.PLAYER_WINDOW_ID,
@@ -307,24 +311,12 @@ private fun DiscoveryHeader(
                     if (showChannels) {
                         LazyRow(
                             modifier = Modifier.weight(1f, fill = false),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             contentPadding = PaddingValues(end = 8.dp),
                         ) {
                             items(channels, key = { it.id }) { ch ->
-                                val active = selectedChannel?.id == ch.id
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(if (active) GlassActive else Color(0x24FFFFFF))
-                                        .spatialHoverEffect()
-                                        .clickable { SpatialAppStore.selectChannel(ch) }
-                                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                                ) {
-                                    Text(
-                                        text = ch.title,
-                                        style = PicoTheme.typography.labelLarge,
-                                        color = GlassInk,
-                                    )
+                                SourceChoice(ch.title, selectedChannel?.id == ch.id) {
+                                    SpatialAppStore.selectChannel(ch)
                                 }
                             }
                         }
@@ -336,7 +328,7 @@ private fun DiscoveryHeader(
                 Box(
                     modifier = Modifier
                         .widthIn(max = 220.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(999.dp))
                         .background(Color(0x28FFFFFF))
                         .spatialHoverEffect()
                         .clickable { onOpenPlayer() }
@@ -398,24 +390,12 @@ internal fun ModeFeedWorkbench(compact:Boolean=false,
         // Channel tabs (only shown inside compact cinema side-panel; main window renders them in DiscoveryHeader)
         if (compact && channels.isNotEmpty()) {
             LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(end = 12.dp),
             ) {
                 items(channels, key = { it.id }) { ch ->
-                    val active = selectedChannel?.id == ch.id
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (active) GlassActive else Color(0x24FFFFFF))
-                            .spatialHoverEffect()
-                            .clickable { SpatialAppStore.selectChannel(ch) }
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                    ) {
-                        Text(
-                            text = ch.title,
-                            style = PicoTheme.typography.labelLarge,
-                            color = GlassInk,
-                        )
+                    SourceChoice(ch.title, selectedChannel?.id == ch.id) {
+                        SpatialAppStore.selectChannel(ch)
                     }
                 }
             }
@@ -971,10 +951,26 @@ fun MediaCardTile(
 ) {
     // Balanced gallery proportions: avoid extreme 9:16 vs 16:9 height jumps in mixed feeds.
     val ratio = card.aspect.ratio.coerceIn(0.72f, 1.78f)
+    val hoverSource = remember { MutableInteractionSource() }
+    val isHovered by hoverSource.collectIsHoveredAsState()
+    val ctx = LocalContext.current.applicationContext
+    val cardKey = remember(card.source.id, card.id) { HoverPreviewManager.keyOf(card) }
+
+    androidx.compose.runtime.LaunchedEffect(isHovered, cardKey) {
+        if (isHovered && HoverPreviewManager.canPreview(card)) {
+            HoverPreviewManager.start(ctx, card)
+        } else {
+            HoverPreviewManager.stopIfKey(cardKey)
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(cardKey) {
+        onDispose { HoverPreviewManager.stopIfKey(cardKey) }
+    }
 
     Column(
         modifier = modifier
             .clip(CardCornerShape)
+            .hoverable(hoverSource)
             .spatialHoverEffect()
             .clickable(onClick = onClick)
             .padding(bottom = 4.dp),
@@ -994,6 +990,9 @@ fun MediaCardTile(
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
             )
+            if (HoverPreviewManager.activeKey == cardKey) {
+                HoverPreviewSurface(card, Modifier.fillMaxSize())
+            }
 
             Box(
                 modifier = Modifier
