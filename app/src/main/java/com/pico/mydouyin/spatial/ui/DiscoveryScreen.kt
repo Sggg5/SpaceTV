@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -121,17 +122,18 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
         Augment(
             anchor = NormalizedPoint3D.TopFront,
             alignment = AugmentContentAlignment.BottomCenter,
-            offset = DpOffset3D(0.dp, (-18).dp, 0.dp),
+            offset = DpOffset3D(0.dp, (-24).dp, 0.dp),
             followViewpoints = setOf(ViewPoint.Front, ViewPoint.Left),
-            cornerRadius = 32.dp,
+            cornerRadius = 44.dp,
         ) {
             GlassTheme {
                 val dark = SpatialAppStore.nightMode
-                val barShape = RoundedCornerShape(32.dp)
+                val barShape = RoundedCornerShape(44.dp)
                 val barHover = remember { MutableInteractionSource() }
                 val expanded by barHover.collectIsHoveredAsState()
                 Row(
                     modifier = Modifier
+                        .heightIn(min = if (expanded) 88.dp else 64.dp)
                         .clip(barShape)
                         .background(GlassTint)
                         .then(
@@ -139,32 +141,33 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
                             else Modifier.border(1.dp, Color(0x1F000000), barShape)
                         )
                         .hoverable(barHover)
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     PrimaryTab.entries.filterNot { it == PrimaryTab.SEARCH }.forEach { tab ->
                         val active = selectedTab == tab
                         Column(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(22.dp))
+                                .widthIn(min = if (expanded) 76.dp else 60.dp)
+                                .clip(RoundedCornerShape(28.dp))
                                 .background(if (active) GlassActive else Color.Transparent)
                                 .spatialHoverEffect()
                                 .clickable { SpatialAppStore.selectPrimaryTab(tab) }
-                                .padding(horizontal = if (expanded) 14.dp else 12.dp, vertical = 8.dp),
+                                .padding(horizontal = if (expanded) 16.dp else 14.dp, vertical = 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Icon(
                                 painter = painterResource(tabIconRes(tab)),
                                 tint = GlassInk,
                                 contentDescription = tab.title,
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size(28.dp),
                             )
                             androidx.compose.animation.AnimatedVisibility(visible = expanded) {
                                 Text(
                                     text = tab.title,
-                                    style = PicoTheme.typography.bodyTiny,
+                                    style = PicoTheme.typography.labelSmall,
                                     color = GlassInk,
                                     maxLines = 1,
                                 )

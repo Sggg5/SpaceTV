@@ -43,6 +43,7 @@ private const val KEY_BOOKMARKS = "bookmarks_v1"
 private data class BrowserBookmark(val title: String, val url: String)
 
 private val BUILTIN_SITES = listOf(
+    "DeoVR" to "https://deovr.com/",
     "百度" to "https://www.baidu.com",
     "哔哩哔哩" to "https://www.bilibili.com",
     "抖音网页版" to "https://www.douyin.com",
@@ -252,7 +253,7 @@ internal fun BrowserWorkbench(
     var loading by remember { mutableStateOf(false) }
     var canBack by remember { mutableStateOf(false) }
     var canForward by remember { mutableStateOf(false) }
-    var desktopMode by remember { mutableStateOf(false) }
+    var desktopMode by remember { mutableStateOf(true) }
     var zoomPct by remember { mutableIntStateOf(100) }
     var defaultUa by remember { mutableStateOf("") }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -264,6 +265,9 @@ internal fun BrowserWorkbench(
     fun recordMedia(url: String, title: String, pageUrl: String) {
         if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) return
         if (isLikelyAdUrl(url)) return
+        val lower = url.lowercase()
+        // YouTube serves signed/byte-range DASH chunks that cannot be handed off directly to ExoPlayer.
+        if ("googlevideo.com" in lower || ("youtube.com" in lower && "videoplayback" in lower)) return
         if (!MEDIA_URL_REGEX.containsMatchIn(url) && !url.contains("m3u8", true)) return
         if (sniffed.any { it.url == url }) return
         sniffed.add(
@@ -547,6 +551,11 @@ internal fun BrowserWorkbench(
                 factory = { context ->
                     WebView(context).apply {
                         defaultUa = settings.userAgentString
+                        if (desktopMode) {
+                            settings.userAgentString = DESKTOP_USER_AGENT
+                            settings.useWideViewPort = true
+                            settings.loadWithOverviewMode = true
+                        }
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.databaseEnabled = false

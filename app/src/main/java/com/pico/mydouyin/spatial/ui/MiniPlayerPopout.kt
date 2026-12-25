@@ -4,8 +4,7 @@ import android.graphics.Matrix
 import android.os.SystemClock
 import android.view.TextureView
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -191,13 +190,13 @@ internal fun MiniPlayerWindowScreen(slotId: String) {
     var errorText by remember(player) { mutableStateOf<String?>(null) }
     val latestVideoW by rememberUpdatedState(videoW)
     val latestVideoH by rememberUpdatedState(videoH)
-    val popScale = remember(slotId, payload.streamUrl) { Animatable(0.72f) }
+    val popScale = remember(slotId, payload.streamUrl) { Animatable(0.88f) }
     val popAlpha = remember(slotId, payload.streamUrl) { Animatable(0f) }
     LaunchedEffect(slotId, payload.streamUrl) {
-        popScale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow))
+        popScale.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
     }
     LaunchedEffect(slotId, payload.streamUrl) {
-        popAlpha.animateTo(1f, tween(220))
+        popAlpha.animateTo(1f, tween(180, easing = FastOutSlowInEasing))
     }
 
     DisposableEffect(player) {

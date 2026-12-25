@@ -1,8 +1,7 @@
 package com.pico.mydouyin.spatial.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.graphicsLayer
@@ -221,14 +220,16 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
             minWidth = w * range.start, minHeight = h * range.start,
             maxWidth = w * range.endInclusive, maxHeight = h * range.endInclusive,
         )
-        val popKey = session?.sessionId ?: card?.id
-        val popScale = remember(popKey) { Animatable(0.72f) }
+        // Key by card.id (not sessionId) so the pop-in plays once when opening,
+        // without resetting/shrinking when the resolved PlaySession arrives.
+        val popKey = card?.id ?: "player"
+        val popScale = remember(popKey) { Animatable(0.88f) }
         val popAlpha = remember(popKey) { Animatable(0f) }
         LaunchedEffect(popKey) {
-            popScale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow))
+            popScale.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
         }
         LaunchedEffect(popKey) {
-            popAlpha.animateTo(1f, tween(220))
+            popAlpha.animateTo(1f, tween(180, easing = FastOutSlowInEasing))
         }
         Box(
             bounds
