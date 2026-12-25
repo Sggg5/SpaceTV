@@ -65,9 +65,11 @@ internal class StereoRenderer(
     @Volatile private var rvmBusy = false
     @Volatile private var rvmHasTexture = false
     private var lastRvmMs = 0L
-    private val rvmIn = ByteBuffer.allocateDirect(com.pico.mydouyin.spatial.player.RvmMatting.IN_W * com.pico.mydouyin.spatial.player.RvmMatting.IN_H * 4)
-    private val rvmOut = ByteBuffer.allocateDirect(com.pico.mydouyin.spatial.player.RvmMatting.IN_W * com.pico.mydouyin.spatial.player.RvmMatting.IN_H)
+    private val rvmIn = ByteBuffer.allocateDirect(384 * 224 * 4)
+    private val rvmOut = ByteBuffer.allocateDirect(384 * 224)
     private var rvmTex = 0
+    private var rvmTexW = 0
+    private var rvmTexH = 0
     @Volatile private var closed = false
     private var display = EGL_NO_DISPLAY
     private var context = EGL_NO_CONTEXT
@@ -987,8 +989,18 @@ internal class StereoRenderer(
             if(activeRvm!=null && !rvmBusy && !rvmFailed && now-lastRvmMs>=80L) {
                 lastRvmMs=now
                 rvmBusy=true
-                val rw=com.pico.mydouyin.spatial.player.RvmMatting.IN_W
-                val rh=com.pico.mydouyin.spatial.player.RvmMatting.IN_H
+                // Preserve real video aspect ratio within sampleFbo (W x H = 320x192) so portrait
+                // Douyin and landscape films are never squashed or clipped past the FBO bounds.
+                val srcAsp=(cinema?.aspect ?: if(outputHeight>0) outputWidth.toFloat()/outputHeight else 16f/9f).coerceIn(.4f,2.5f)
+                val (rw,rh)=if(srcAsp>=1f) {
+                    val tw=W
+                    val th=(tw/srcAsp).toInt().coerceIn(64,H).let { (it/16)*16 }.coerceAtLeast(64)
+                    tw to th
+                } else {
+                    val th=H
+                    val tw=(th*srcAsp).toInt().coerceIn(64,W).let { (it/16)*16 }.coerceAtLeast(64)
+                    tw to th
+                }
                 glBindFramebuffer(GL_FRAMEBUFFER,sampleFbo)
                 draw(11,rw,rh)
                 rvmIn.rewind()
@@ -996,7 +1008,7 @@ internal class StereoRenderer(
                 glBindFramebuffer(GL_FRAMEBUFFER,0)
                 glViewport(0,0,outputWidth,outputHeight)
                 rvmWorker.execute {
-                    val ok=try { activeRvm.segment(rvmIn,rvmOut) } catch(t:Throwable) {
+                    val ok=try { activeRvm.segment(rvmIn,rw,rh,rvmOut) } catch(t:Throwable) {
                         android.util.Log.w("StereoRenderer","RVM segment failed",t)
                         false
                     }
@@ -1004,11 +1016,12 @@ internal class StereoRenderer(
                         gl.post {
                             try {
                                 if(!closed && correction.alphaMode==3) guarded {
-                                    if(!rvmHasTexture) {
+                                    if(!rvmHasTexture || rvmTexW!=rw || rvmTexH!=rh) {
                                         glActiveTexture(GL_TEXTURE7)
                                         glBindTexture(GL_TEXTURE_2D,rvmTex)
                                         glTexImage2D(GL_TEXTURE_2D,0,GL_LUMINANCE,rw,rh,0,GL_LUMINANCE,GL_UNSIGNED_BYTE,null)
                                         glUniform1i(glGetUniformLocation(program,"rvmMap"),7)
+                                        rvmTexW=rw; rvmTexH=rh
                                     }
                                     glActiveTexture(GL_TEXTURE7)
                                     glBindTexture(GL_TEXTURE_2D,rvmTex)
@@ -1020,6 +1033,7 @@ internal class StereoRenderer(
                             } finally { rvmBusy=false }
                         }
                     } else {
+                        rvmHasTexture=false
                         rvmBusy=false
                     }
                 }

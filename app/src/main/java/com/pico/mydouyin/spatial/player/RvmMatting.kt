@@ -69,11 +69,14 @@ internal class RvmSession(modelFile: File) : AutoCloseable {
     private val env = OrtEnvironment.getEnvironment()
     private val opts = OrtSession.SessionOptions().apply {
         setIntraOpNumThreads(2)
-        setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
+        setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+        runCatching { addXnnpack(emptyMap()) }
+            .onFailure { Log.i("RvmMatting", "XNNPACK unavailable, using CPU") }
     }
     private val session = env.createSession(modelFile.absolutePath, opts)
-    private val srcShape = longArrayOf(1, 3, RvmMatting.IN_H.toLong(), RvmMatting.IN_W.toLong())
-    private val srcFloats = FloatArray(3 * RvmMatting.IN_W * RvmMatting.IN_H)
+    private var lastW = 0
+    private var lastH = 0
+    private var srcFloats = FloatArray(3 * RvmMatting.IN_W * RvmMatting.IN_H)
     private val zeroState = FloatArray(1)
     private val stateShape = longArrayOf(1, 1, 1, 1)
     private var r1: FloatArray = zeroState
@@ -89,26 +92,40 @@ internal class RvmSession(modelFile: File) : AutoCloseable {
     }
 
     /**
-     * Reads [rgba] ([RvmMatting.IN_W]x[RvmMatting.IN_H] RGBA8888) and writes single-channel
-     * foreground alpha mask (0..255) into [alphaOut].
+     * Reads [rgba] ([w]x[h] RGBA8888, GL bottom-up) with aspect-preserved dimensions
+     * and writes single-channel foreground alpha mask (0..255) into [alphaOut].
+     * Returns false (leaving screen visible) if confidence is too low.
      */
-    fun segment(rgba: ByteBuffer, alphaOut: ByteBuffer): Boolean {
+    private var loggedFrames = 0
+    fun segment(rgba: ByteBuffer, w: Int, h: Int, alphaOut: ByteBuffer): Boolean {
+        val t0 = android.os.SystemClock.elapsedRealtime()
         return try {
-            val w = RvmMatting.IN_W
-            val h = RvmMatting.IN_H
             val plane = w * h
+            if (w != lastW || h != lastH) {
+                resetState()
+                lastW = w
+                lastH = h
+                srcFloats = FloatArray(3 * plane)
+            }
             // GL glReadPixels rows start at the bottom; RVM expects top-first planar RGB.
+            var inSum = 0L
             for (y in 0 until h) {
                 val srcRow = (h - 1 - y) * w * 4
                 val dstRow = y * w
                 for (x in 0 until w) {
                     val p = srcRow + x * 4
                     val dst = dstRow + x
-                    srcFloats[dst] = (rgba.get(p).toInt() and 0xFF) / 255f
-                    srcFloats[plane + dst] = (rgba.get(p + 1).toInt() and 0xFF) / 255f
-                    srcFloats[plane * 2 + dst] = (rgba.get(p + 2).toInt() and 0xFF) / 255f
+                    val r = rgba.get(p).toInt() and 0xFF
+                    val g = rgba.get(p + 1).toInt() and 0xFF
+                    val b = rgba.get(p + 2).toInt() and 0xFF
+                    inSum += r + g + b
+                    srcFloats[dst] = r / 255f
+                    srcFloats[plane + dst] = g / 255f
+                    srcFloats[plane * 2 + dst] = b / 255f
                 }
             }
+            val inAvg = inSum / (plane * 3L)
+            val srcShape = longArrayOf(1, 3, h.toLong(), w.toLong())
             val inputs = HashMap<String, OnnxTensor>(6)
             inputs["src"] = OnnxTensor.createTensor(env, FloatBuffer.wrap(srcFloats), srcShape)
             inputs["r1i"] = OnnxTensor.createTensor(env, FloatBuffer.wrap(r1), rShapes[0])
@@ -122,11 +139,21 @@ internal class RvmSession(modelFile: File) : AutoCloseable {
                     val buf = pha.floatBuffer
                     alphaOut.rewind()
                     val count = minOf(plane, buf.remaining())
+                    var minV = 255; var maxV = 0; var sumV = 0L; var fg = 0
                     for (i in 0 until count) {
                         val v = (buf.get(i).coerceIn(0f, 1f) * 255f).toInt()
+                        if (v < minV) minV = v
+                        if (v > maxV) maxV = v
+                        if (v >= 96) fg++
+                        sumV += v
                         alphaOut.put(v.toByte())
                     }
                     alphaOut.rewind()
+                    if (loggedFrames < 10 || loggedFrames % 30 == 0) {
+                        val dt = android.os.SystemClock.elapsedRealtime() - t0
+                        Log.i("RvmMatting", "frame=$loggedFrames ${w}x$h ${dt}ms inAvg=$inAvg pha min=$minV max=$maxV avg=${sumV / count.coerceAtLeast(1)} fg=${fg * 100 / count.coerceAtLeast(1)}%")
+                    }
+                    loggedFrames++
                     fun capture(name: String, idx: Int): FloatArray? {
                         val t = out.get(name).orElse(null) as? OnnxTensor ?: return null
                         val info = t.info as? ai.onnxruntime.TensorInfo ?: return null
@@ -140,6 +167,8 @@ internal class RvmSession(modelFile: File) : AutoCloseable {
                     capture("r2o", 1)?.let { r2 = it }
                     capture("r3o", 2)?.let { r3 = it }
                     capture("r4o", 3)?.let { r4 = it }
+                    // Guard against blanking the whole screen when no confident person is found.
+                    if (maxV < 60 || fg < plane / 100) return false
                 }
                 true
             } finally {
