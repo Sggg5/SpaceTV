@@ -4,6 +4,10 @@ import androidx.compose.foundation.background
 import com.pico.spatial.ui.foundation.content.AttachmentPanelStyle
 import com.pico.spatial.ui.foundation.gesture.detectSpatialTapGesture
 import com.pico.spatial.tracking.controller.ControllerTrackingProvider
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.Alignment
@@ -630,6 +634,81 @@ internal fun ProjectionScreen() {
 }
 
 @Composable
+internal fun FullWidthSeekBar(
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1f)
+    val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+    var dragging by remember { mutableStateOf(false) }
+    val latestRange by rememberUpdatedState(valueRange)
+    val latestChange by rememberUpdatedState(onValueChange)
+    val latestFinish by rememberUpdatedState(onValueChangeFinished)
+    val trackHeight = if (dragging) 10.dp else 7.dp
+    val thumbSize = if (dragging) 26.dp else 20.dp
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val w = size.width.toFloat().coerceAtLeast(1f)
+                        dragging = true
+                        fun emit(x: Float) {
+                            val f = (x / w).coerceIn(0f, 1f)
+                            latestChange(latestRange.start + f * (latestRange.endInclusive - latestRange.start).coerceAtLeast(0f))
+                        }
+                        emit(down.position.x)
+                        down.consume()
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                                if (change == null || !change.pressed) {
+                                    change?.consume()
+                                    break
+                                }
+                                emit(change.position.x)
+                                change.consume()
+                            }
+                        } finally {
+                            dragging = false
+                            latestFinish()
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val barWidth = maxWidth
+        val thumbOffset = (barWidth - thumbSize).coerceAtLeast(0.dp) * fraction
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(trackHeight)
+                .background(GlassInk.copy(alpha = 0.24f), RoundedCornerShape(999.dp))
+        )
+        Box(
+            Modifier
+                .fillMaxWidth(fraction.coerceAtLeast(0.001f))
+                .height(trackHeight)
+                .background(Color.White.copy(alpha = 0.92f), RoundedCornerShape(999.dp))
+        )
+        Box(
+            Modifier
+                .offset(x = thumbOffset)
+                .size(thumbSize)
+                .background(Color.White, CircleShape)
+        )
+    }
+}
+
+@Composable
 private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,place:(CinemaPlacement)->Unit,route:StereoRoute,strength:PicoStrengthControl,choose3D:(Packing,Boolean)->Unit,v:ViewSpec,set:(ViewSpec)->Unit,center:()->Unit,exit:()->Unit,visible:Boolean,show:(Boolean)->Unit,onSliderDragging:(Boolean)->Unit) {
     val engine=Store.playbackEngine
     var menu by remember { mutableStateOf("") }
@@ -776,12 +855,13 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                 val time=drag?.toLong() ?: engine.positionMs.coerceIn(0L,duration)
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                     Text(formatDurationMs(time),color=GlassInk)
-                    Box(Modifier.weight(1f),propagateMinConstraints=true) {
-                        Slider(value=time.toFloat(),valueRange=0f..duration.toFloat(),
-                            modifier=Modifier.fillMaxWidth(),
+                    Box(Modifier.weight(1f)) {
+                        FullWidthSeekBar(
+                            value=time.toFloat(),
+                            valueRange=0f..duration.toFloat(),
                             onValueChange={drag=it},
                             onValueChangeFinished={drag?.let { engine.seekTo(it.toLong()) };drag=null},
-                            sliderSpec=SliderDefaults.Regular)
+                        )
                     }
                     Text(formatDurationMs(duration),color=GlassInk)
                 }

@@ -779,12 +779,11 @@ private fun PlaybackControls(
                     color = GlassInk,
                 )
                 Box(modifier = Modifier.weight(1f)) {
-                    Slider(
+                    FullWidthSeekBar(
                         value = displayPos.toFloat(),
                         valueRange = 0f..duration.toFloat(),
                         onValueChange = onSeekDrag,
                         onValueChangeFinished = onSeekCommit,
-                        sliderSpec = SliderDefaults.Regular,
                     )
                 }
                 Text(
