@@ -240,6 +240,7 @@ internal fun ProjectionScreen() {
         }
     }
     var hudVisible by remember { mutableStateOf(true) }
+    var sliderDragging by remember { mutableStateOf(false) }
     var immersivePose by remember(view.projection) { mutableStateOf(ImmersivePose()) }
     fun entityPose(entity:Entity)=entity.components[TransformComponent::class.java]
         ?: TransformComponent().also { entity.components.set(it) }
@@ -301,14 +302,14 @@ internal fun ProjectionScreen() {
             view=view.copy(eyes=view.eyes.copy(horizontal=next))
             Store.showToast("瞳距偏移 $next")
         }
-    },dragLocked=hudVisible)
+    },dragLocked=sliderDragging)
     else ImmersiveShortcut(immersivePose,view.projection==Projection.FULL,{ immersivePose=it },{ applyStageTransform(placement,it) },{ centered++ },{ step ->
         val next=(view.eyes.horizontal+step).coerceIn(-40,40)
         if(next!=view.eyes.horizontal) {
             view=view.copy(eyes=view.eyes.copy(horizontal=next))
             Store.showToast("瞳距偏移 $next")
         }
-    },dragLocked=hudVisible)
+    },dragLocked=sliderDragging)
     if(!hudVisible) DisposableEffect(Unit) {
         val provider=runCatching { ControllerTrackingProvider() }.getOrNull()
         val armed=java.util.concurrent.atomic.AtomicBoolean(false)
@@ -492,7 +493,7 @@ internal fun ProjectionScreen() {
                         if(frame!=null) place(placement.copy(yaw=0,pitch=0,roll=0,swayCm=0))
                         else immersivePose=ImmersivePose()
                         centered++
-                    },exit,hudVisible,{hudVisible=it})
+                    },exit,hudVisible,{hudVisible=it},{sliderDragging=it})
                 }
             }
         })
@@ -629,12 +630,13 @@ internal fun ProjectionScreen() {
 }
 
 @Composable
-private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,place:(CinemaPlacement)->Unit,route:StereoRoute,strength:PicoStrengthControl,choose3D:(Packing,Boolean)->Unit,v:ViewSpec,set:(ViewSpec)->Unit,center:()->Unit,exit:()->Unit,visible:Boolean,show:(Boolean)->Unit) {
+private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,place:(CinemaPlacement)->Unit,route:StereoRoute,strength:PicoStrengthControl,choose3D:(Packing,Boolean)->Unit,v:ViewSpec,set:(ViewSpec)->Unit,center:()->Unit,exit:()->Unit,visible:Boolean,show:(Boolean)->Unit,onSliderDragging:(Boolean)->Unit) {
     val engine=Store.playbackEngine
     var menu by remember { mutableStateOf("") }
     var drag by remember { mutableStateOf<Float?>(null) }
     var pressed by remember { mutableStateOf(false) }
     val duration=engine.durationMs
+    LaunchedEffect(drag!=null,pressed) { onSliderDragging(drag!=null || pressed) }
     LaunchedEffect(visible,engine.isPlaying,pressed,drag!=null,menu) {
         if(visible && menu.isEmpty() && engine.isPlaying && !pressed && drag==null) {
             delay(4000L)
