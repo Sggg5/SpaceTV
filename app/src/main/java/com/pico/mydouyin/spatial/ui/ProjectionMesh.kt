@@ -29,7 +29,9 @@ internal data class EyeCorrection(
     val glowStyle:Int=0,
     val aiDepth:Float=1.0f,
     val fitOutlines:Boolean=true,
-    val autoCrop:Boolean=false
+    val autoCrop:Boolean=false,
+    val alphaMode:Int=0,
+    val alphaEdge:Float=.08f
 )
 
 internal data class ViewSpec(

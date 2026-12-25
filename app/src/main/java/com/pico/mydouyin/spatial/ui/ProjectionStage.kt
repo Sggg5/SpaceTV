@@ -177,8 +177,8 @@ internal fun ProjectionScreen() {
     var colorUnavailable by remember(source) { mutableStateOf(false) }
     val mapColor=engine.videoColor.shader!=0 && !colorUnavailable
     val isUltraHighRes=frame==null && maxOf(width,height)>=5120
-    val autoCasOnly=isUltraHighRes && view.eyes.enhance==1
-    val needsShader=view.eyes.horizontal!=0 || view.eyes.vertical!=0 || view.eyes.sharp || view.eyes.flat || view.eyes.swap || (view.eyes.enhance!=0 && !autoCasOnly) || view.eyes.interp || view.eyes.interpMode!=0
+    val autoCasOnly=isUltraHighRes && view.eyes.enhance==1 && view.eyes.alphaMode==0
+    val needsShader=view.eyes.horizontal!=0 || view.eyes.vertical!=0 || view.eyes.sharp || view.eyes.flat || view.eyes.swap || (view.eyes.enhance!=0 && !autoCasOnly) || view.eyes.interp || view.eyes.interpMode!=0 || view.eyes.alphaMode!=0
     val packedMode=if(route!=StereoRoute.FLAT) 9 else if(frame!=null) when(view.packing) { Packing.MONO->8; Packing.SBS->9; Packing.TB->10 } else if(!needsShader) (if(mapColor) 11 else 0) else when(view.packing) {
         Packing.SBS -> 3
         Packing.TB -> 4
@@ -526,8 +526,8 @@ internal fun ProjectionScreen() {
         runCatching { captionOverlay.show(captionSnap,aspect) }
             .onFailure { android.util.Log.w("Projection","Caption overlay texture failed",it) }
     }
-    DisposableEffect(packedMode,width,height,frame,route,displayMode) {
-        val material=VideoMaterial(if(frame!=null) BlendingMode.TRANSPARENT else BlendingMode.OPAQUE,displayMode,MaterialCullingMode.NONE)
+    DisposableEffect(packedMode,width,height,frame,route,displayMode,view.eyes.alphaMode!=0) {
+        val material=VideoMaterial(if(frame!=null || view.eyes.alphaMode!=0) BlendingMode.TRANSPARENT else BlendingMode.OPAQUE,displayMode,MaterialCullingMode.NONE)
         // setMaterial releases its predecessor. Own the material until the renderer is detached.
         material.toGlobal()
         var obsolete=false
@@ -694,6 +694,24 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                     if(v.packing!=Packing.MONO) SourceChoice("交换左右眼",v.eyes.swap) { set(v.copy(eyes=v.eyes.copy(swap=!v.eyes.swap))) }
                     if(v.projection==Projection.FISH) SourceChoice("${v.fov}°") {
                         set(v.copy(fov=when(v.fov){180->190;190->200;200->220;else->180}))
+                    }
+                }
+                Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text("透视",color=GlassInk)
+                    val ctx=LocalContext.current
+                    listOf("关闭" to 0,"上下Alpha" to 1,"左右Alpha" to 2,"AI抠像" to 3).forEach { (label,am) ->
+                        SourceChoice(label,v.eyes.alphaMode==am) {
+                            if(am==3 && !com.pico.mydouyin.spatial.player.RvmMatting.isAvailable(ctx)) {
+                                Store.showToast("需放置 rvm_mobilenetv3.onnx 至应用目录 /rvm/")
+                            } else {
+                                set(v.copy(eyes=v.eyes.copy(alphaMode=am)))
+                            }
+                        }
+                    }
+                    if(v.eyes.alphaMode!=0) {
+                        SourceChoice("羽化-") { set(v.copy(eyes=v.eyes.copy(alphaEdge=(v.eyes.alphaEdge-.04f).coerceIn(0f,.4f)))) }
+                        Text("${(v.eyes.alphaEdge*100).toInt()}%",color=GlassSecondary)
+                        SourceChoice("羽化+") { set(v.copy(eyes=v.eyes.copy(alphaEdge=(v.eyes.alphaEdge+.04f).coerceIn(0f,.4f)))) }
                     }
                 }
                 if(v.projection==Projection.CINEMA && route==StereoRoute.PICO) Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {

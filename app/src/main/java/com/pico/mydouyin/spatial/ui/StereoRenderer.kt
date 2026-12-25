@@ -414,6 +414,8 @@ internal class StereoRenderer(
             uniform vec2 alignment;
             uniform float sharpen;
             uniform int enhance;
+            uniform int alphaMode;
+            uniform float alphaEdge;
             uniform int exchange;
             uniform int singleEye;
             uniform int cinemaEye;
@@ -706,6 +708,21 @@ internal class StereoRenderer(
                 }
                 if(mode>=3){
                     // SourceTexture has a bottom-left UV origin. Top is the first view for TB.
+                    // Stacked Alpha modes (alphaMode==1 TB, alphaMode==2 SBS):
+                    // sample RGB from primary half and alpha mask luma from secondary half.
+                    if(alphaMode==1 || alphaMode==2){
+                        vec2 rgbUV=alphaMode==1 ? vec2(p.x,.5+.5*p.y) : vec2(.5*p.x,p.y);
+                        vec2 maskUV=alphaMode==1 ? vec2(p.x,.5*p.y) : vec2(.5+.5*p.x,p.y);
+                        vec2 rLo=vec2(0.,alphaMode==1 ? .5 : 0.)+.5*pixel;
+                        vec2 rHi=vec2(alphaMode==2 ? .5 : 1.,1.)-.5*pixel;
+                        vec4 color=readEye(rgbUV,rLo,rHi);
+                        color.rgb=applyEnhance(rgbUV,rLo,rHi,color.rgb);
+                        color.rgb=displayRGB(color.rgb);
+                        float m=lumaOf(texture2D(video,(transform*vec4(maskUV,0.,1.)).xy).rgb);
+                        float a=smoothstep(alphaEdge,alphaEdge+.12,m);
+                        gl_FragColor=vec4(color.rgb*a,a);
+                        return;
+                    }
                     vec2 extent=mode==3 ? vec2(.5,1.) : (mode==4 ? vec2(1.,.5) : vec2(1.));
                     float eye=mode==3 ? step(.5,p.x) : 1.-step(.5,p.y);
                     if(mode==5 || singleEye==1) eye=0.;
@@ -851,6 +868,8 @@ internal class StereoRenderer(
                 glUniform1i(glGetUniformLocation(program,"singleEye"),if(correction.flat) 1 else 0)
                 glUniform1f(glGetUniformLocation(program,"sharpen"),if(correction.sharp) .55f else 0f)
                 glUniform1i(glGetUniformLocation(program,"enhance"),correction.enhance)
+        glUniform1i(glGetUniformLocation(program,"alphaMode"),correction.alphaMode)
+        glUniform1f(glGetUniformLocation(program,"alphaEdge"),correction.alphaEdge)
             }
             glDrawArrays(GL_TRIANGLE_STRIP,0,4)
         }
@@ -888,6 +907,8 @@ internal class StereoRenderer(
             }
         }
         glUniform1i(glGetUniformLocation(program,"enhance"),correction.enhance)
+        glUniform1i(glGetUniformLocation(program,"alphaMode"),correction.alphaMode)
+        glUniform1f(glGetUniformLocation(program,"alphaEdge"),correction.alphaEdge)
         glUniform1i(glGetUniformLocation(program,"srReady"),if(correction.enhance==4 && srHasTexture) 1 else 0)
         if(sample && correction.enhance==4) {
             if(!srInitStarted && !srFailed) {
