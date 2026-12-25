@@ -22,6 +22,11 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items as staggeredItems
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -401,12 +406,12 @@ internal fun ModeFeedWorkbench(compact:Boolean=false,
             return
         }
 
-        // Combined Shelves + Main Grid + Live Groups (auto infinite-scroll feed)
-        val cols = if(compact) 2 else if (mode.vertical) 5 else 4
+        // Combined Shelves + Staggered Waterfall Feed + Live Groups (auto infinite scroll)
+        val cols = if (compact) 2 else if (mode.vertical) 5 else 4
         val allItems = SpatialAppStore.feedItems
         val shelves = SpatialAppStore.feedShelves
         val liveGroups = if (mode == Mode.LIVE) SpatialAppStore.liveGroups else emptyList()
-        val gridState = rememberLazyGridState()
+        val gridState = rememberLazyStaggeredGridState()
         val channelId = SpatialAppStore.selectedChannel?.id.orEmpty()
         LaunchedEffect(gridState, mode, channelId, allItems.size) {
             snapshotFlow {
@@ -424,17 +429,17 @@ internal fun ModeFeedWorkbench(compact:Boolean=false,
                 }
         }
 
-        LazyVerticalGrid(
+        LazyVerticalStaggeredGrid(
             state = gridState,
-            columns = GridCells.Fixed(cols),
+            columns = StaggeredGridCells.Fixed(cols),
             modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalItemSpacing = 14.dp,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
             if (shelves.isNotEmpty()) {
                 shelves.forEach { shelf ->
-                    item(key = "shelf-${shelf.id}", span = { GridItemSpan(cols) }) {
+                    item(key = "shelf-${shelf.id}", span = StaggeredGridItemSpan.FullLine) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
                                 text = shelf.title,
@@ -456,7 +461,7 @@ internal fun ModeFeedWorkbench(compact:Boolean=false,
             }
 
             if (allItems.isNotEmpty()) {
-                items(allItems, key = { "${it.source.id}-${it.id}" }) { card ->
+                staggeredItems(allItems, key = { "${it.source.id}-${it.id}" }) { card ->
                     MediaCardTile(
                         card = card,
                         modifier = Modifier.fillMaxWidth(),
@@ -467,14 +472,14 @@ internal fun ModeFeedWorkbench(compact:Boolean=false,
 
             if (liveGroups.isNotEmpty() && allItems.isEmpty() && shelves.isEmpty()) {
                 liveGroups.forEach { group ->
-                    item(key = "live-group-${group.name}", span = { GridItemSpan(cols) }) {
+                    item(key = "live-group-${group.name}", span = StaggeredGridItemSpan.FullLine) {
                         Text(
                             text = group.name,
                             style = PicoTheme.typography.titleMedium,
                             color = GlassInk,
                         )
                     }
-                    items(group.channels, key = { "${group.name}-${it.id}" }) { ch ->
+                    staggeredItems(group.channels, key = { "${group.name}-${it.id}" }) { ch ->
                         val card = MediaCard(
                             source = Mode.LIVE,
                             id = ch.id,
@@ -497,7 +502,7 @@ internal fun ModeFeedWorkbench(compact:Boolean=false,
             }
 
             if (SpatialAppStore.feedHasMore && SpatialAppStore.feedLoading) {
-                item(key = "load-more-indicator", span = { GridItemSpan(cols) }) {
+                item(key = "load-more-indicator", span = StaggeredGridItemSpan.FullLine) {
                     Box(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center,
