@@ -128,6 +128,8 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
             GlassTheme {
                 val dark = SpatialAppStore.nightMode
                 val barShape = RoundedCornerShape(32.dp)
+                val barHover = remember { MutableInteractionSource() }
+                val expanded by barHover.collectIsHoveredAsState()
                 Row(
                     modifier = Modifier
                         .clip(barShape)
@@ -136,34 +138,37 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
                             if (dark) Modifier.border(1.dp, Color(0x30FFFFFF), barShape)
                             else Modifier.border(1.dp, Color(0x1F000000), barShape)
                         )
+                        .hoverable(barHover)
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     PrimaryTab.entries.filterNot { it == PrimaryTab.SEARCH }.forEach { tab ->
                         val active = selectedTab == tab
-                        Row(
+                        Column(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
+                                .clip(RoundedCornerShape(22.dp))
                                 .background(if (active) GlassActive else Color.Transparent)
                                 .spatialHoverEffect()
                                 .clickable { SpatialAppStore.selectPrimaryTab(tab) }
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .padding(horizontal = if (expanded) 14.dp else 12.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Icon(
                                 painter = painterResource(tabIconRes(tab)),
                                 tint = GlassInk,
                                 contentDescription = tab.title,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(22.dp),
                             )
-                            Text(
-                                text = tab.title,
-                                style = PicoTheme.typography.labelLarge,
-                                color = GlassInk,
-                                maxLines = 1,
-                            )
+                            androidx.compose.animation.AnimatedVisibility(visible = expanded) {
+                                Text(
+                                    text = tab.title,
+                                    style = PicoTheme.typography.bodyTiny,
+                                    color = GlassInk,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
