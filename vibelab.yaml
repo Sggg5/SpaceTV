@@ -30,14 +30,14 @@
 
 version:
   name: "0.3.26-spatial"
-  notes: "0.3.26-spatial 更新内容：1）本地视频支持「文件夹浏览（所有文件权限）」「媒体库（READ_MEDIA_VIDEO）」与免权限「选择视频文件」三种方式，修复头显本地视频打不开的问题；2）SMB 支持用户名/密码登录与 smb://账号:密码@IP/共享名 直连，细分认证失败、连接超时与 Windows 禁止匿名列举共享等报错提示，并补充扫描为空时的 Windows 连接引导；3）平面/曲面/氛围影院模式支持字幕直接贴屏渲染，新增第 5 种光晕风格「拾色」，退出沉浸模式时自动停止播放并释放播放器；4）HGhub/HPP 运行时放宽请求头白名单与预算、拆分播放/插件超时客户端，并内置 TVBox 在线线路清单。"
+  notes: "0.3.26-spatial 更新内容：1）本地视频支持「文件夹浏览（所有文件权限）」「媒体库（READ_MEDIA_VIDEO）」与免权限「选择视频文件」三种方式，修复头显本地视频打不开的问题；2）SMB 支持用户名/密码登录与 smb://账号:密码@IP/共享名 直连，细分认证失败、连接超时与 Windows 禁止匿名列举共享等报错提示，并补充扫描为空时的 Windows 连接引导；3）平面/曲面/氛围影院模式支持字幕直接贴屏渲染，新增第 5 种光晕风格「拾色」，退出沉浸模式时自动停止播放并释放播放器；4）HGhub/HPP 运行时放宽请求头白名单与预算并拆分播放/插件超时客户端；已移除内置的第三方 TVBox 与 HGhub 在线源清单，仅保留用户自行添加订阅地址的能力。"
   contact_email: ""
   review_notes: ""
 
 build:
   repo_url: "https://github.com/Sggg5/SpaceTV"
   repo_visibility: public
-  commit_sha: "d0f6c32873acd1a6fd42a72066a627a663fa22af"
+  commit_sha: "0a2bc2e9c95f1bba3315232a3836d60d97cbcf8e"
   tech_stack: android_spatial
   ai_tool: custom
   ai_model: "Gemini"
