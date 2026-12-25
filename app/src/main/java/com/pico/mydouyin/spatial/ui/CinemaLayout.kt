@@ -40,7 +40,7 @@ internal data class CinemaPlacement(val decimeters:Int=75,val zoom:Int=100,val y
     val distance get()=decimeters/10f
     val sway get()=swayCm/100f
     val halfAngleTangent get()=cinemaHalfSize(zoom)/distance
-    fun bounded()=CinemaPlacement(decimeters.coerceIn(40,120),zoom.coerceIn(50,160),
+    fun bounded()=CinemaPlacement(decimeters.coerceIn(25,300),zoom.coerceIn(50,350),
         yaw.coerceIn(-90,90),pitch.coerceIn(-60,75),swayCm.coerceIn(-150,150),roll.coerceIn(-45,45))
     // Yaw about world up, pitch about rotated right axis, then roll about local forward axis.
     fun rotation():FloatArray=cinemaQuaternion(yaw.toFloat(),pitch.toFloat(),roll.toFloat())

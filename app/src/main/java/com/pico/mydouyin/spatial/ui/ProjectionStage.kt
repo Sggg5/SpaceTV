@@ -167,9 +167,8 @@ internal fun ProjectionScreen() {
             prefs.edit().putInt("picoDepth",level).apply()
         }
     }
-    val sides=remember { CinemaPanels() }
-    // Preserve the user's 2D-to-3D conversion toggle across consecutive videos in cinema mode.
-    LaunchedEffect(cinemaEntry) { if(!cinemaEntry) sides.conversion=false }
+    val sides=remember { CinemaPanels().apply { conversion=prefs.getBoolean("convert3d",false) } }
+    // Keep the user's 2D-to-3D conversion toggle persistent across videos and sessions.
     val convert=sides.conversion
     var nativeFailed by remember(source,convert) { mutableStateOf(false) }
     val route=stereoRoute(frame!=null && convert && view.packing==Packing.MONO,nativeFailed,width,height)
@@ -276,7 +275,7 @@ internal fun ProjectionScreen() {
                 else (if(hudVisible) -.13f else -.43f)/1.58f
         }
         captionPose?.apply {
-            val d=if(cinema) distance*.985f else 3.6f
+            val d=if(cinema) distance*.985f else 5.2f
             position=Vector3(0f,d*y,-d)
             val scale=2.3f*d/1.58f
             scaleVector=Vector3(scale,scale,1f)
@@ -441,6 +440,7 @@ internal fun ProjectionScreen() {
                     ProjectionControls(sides,placement,::place,route,strength,{ packing,enable ->
                         manualPacking=true
                         sides.conversion=enable
+                        prefs.edit().putBoolean("convert3d",enable).apply()
                         view=view.copy(packing=packing,eyes=EyeCorrection(glow=view.eyes.glow,enhance=view.eyes.enhance,interp=view.eyes.interp,interpMode=view.eyes.interpMode))
                     },view,{
                         if(it.projection==Projection.CINEMA && it.eyes.glow!=view.eyes.glow && view.projection==Projection.CINEMA)
@@ -712,6 +712,7 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                     Text(formatDurationMs(time),color=GlassInk)
                     Box(Modifier.weight(1f),propagateMinConstraints=true) {
                         Slider(value=time.toFloat(),valueRange=0f..duration.toFloat(),
+                            modifier=Modifier.fillMaxWidth(),
                             onValueChange={drag=it},
                             onValueChangeFinished={drag?.let { engine.seekTo(it.toLong()) };drag=null},
                             sliderSpec=SliderDefaults.Regular)
