@@ -69,9 +69,8 @@ internal class RvmSession(modelFile: File) : AutoCloseable {
     private val env = OrtEnvironment.getEnvironment()
     private val opts = OrtSession.SessionOptions().apply {
         setIntraOpNumThreads(2)
-        setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-        runCatching { addXnnpack(emptyMap()) }
-            .onFailure { Log.i("RvmMatting", "XNNPACK unavailable, using CPU") }
+        // BASIC_OPT avoids an uncaught native abort seen with ALL_OPT + XNNPACK EP on RVM.
+        setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
     }
     private val session = env.createSession(modelFile.absolutePath, opts)
     private var lastW = 0
