@@ -210,23 +210,14 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
         }
         val w = windowSize.width
         val h = windowSize.height
-        val barGap = 14.dp
-        val extraH = 160.dp
-        val totalH = h + barGap + extraH
-        val videoAspect = (w.value / h.value).coerceIn(0.45f, 2.6f)
-        val range = WindowAspectSizing.scaleRange(w.value, totalH.value)
-        val bounds = if (!initialized) Modifier.windowConstraints(width = w, height = totalH)
+        val range = WindowAspectSizing.scaleRange(w.value, h.value)
+        val bounds = if (!initialized) Modifier.windowConstraints(width = w, height = h)
         else Modifier.windowConstraints(
-            minWidth = w * range.start, minHeight = totalH * range.start,
-            maxWidth = w * range.endInclusive, maxHeight = totalH * range.endInclusive,
+            minWidth = w * range.start, minHeight = h * range.start,
+            maxWidth = w * range.endInclusive, maxHeight = h * range.endInclusive,
         )
-        Column(
-            bounds.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(barGap),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(Modifier.fillMaxWidth().aspectRatio(videoAspect).clip(RoundedCornerShape(20.dp))) {
-                androidx.compose.runtime.key(route, nativeSize, windowSize, layout, useShader, colorSize) {
+        Box(bounds.fillMaxSize().clip(RoundedCornerShape(20.dp))) {
+            androidx.compose.runtime.key(route, nativeSize, windowSize, layout, useShader, colorSize) {
                 SpatialVideoSurface(
                     modifier = Modifier.fillMaxSize(),
                     route = route,
@@ -344,34 +335,23 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                         }
                         CaptionLine(Modifier.align(captionAlign).fillMaxWidth(.92f)
                             .padding(top=if(captionPosition==0) 36.dp else 0.dp,
-                                bottom=if(captionPosition!=2) 0.dp else 28.dp))
-                    }
-                }
-            }
-        }
-        // Always reserve the external bottom slot (in addition to exact video height) so
-        // showing/hiding controls never compresses, clips, or shifts the video frame.
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(extraH)
-                .wrapContentHeight(align = Alignment.Top, unbounded = true),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            if (visible) {
-                Box(
-                    Modifier
-                        .widthIn(max = 1480.dp)
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
-                ) {
-                    CinemaGlassTheme {
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(24.dp))
-                                .cinemaSurface()
-                        ) {
+                                bottom=if(captionPosition!=2) 0.dp else if(visible) 180.dp else 32.dp))
+                        // Sleek frosted glass capsule floating inside the bottom of the video frame.
+                        if (visible) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .widthIn(max = 1420.dp)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                            ) {
+                                CinemaGlassTheme {
+                                    Column(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(24.dp))
+                                            .cinemaSurface()
+                                    ) {
                                 var options by remember { mutableStateOf(false) }
                                 if (editingFormat) {
                                     SourceFormatOptions(probe,layout,autoImmersive,{
@@ -476,11 +456,13 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                         }
                                     },
                                 )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
-        }
         }
     }
 }

@@ -177,61 +177,73 @@ internal fun MiniPlayerWindowScreen(slotId: String) {
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color.Black),
     ) {
-        // Video frame locked to exact video aspect ratio — controls sit cleanly OUTSIDE below.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(payload.aspectRatio.coerceIn(0.56f, 2.4f))
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color.Black),
-        ) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    TextureView(ctx).also { tv ->
-                        player.setVideoTextureView(tv)
-                    }
-                },
-                update = { tv ->
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                TextureView(ctx).also { tv ->
                     player.setVideoTextureView(tv)
-                },
-            )
+                }
+            },
+            update = { tv ->
+                player.setVideoTextureView(tv)
+            },
+        )
 
-            // Tap toggles external controls; double-tap toggles play/pause.
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color(0x01000000))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) {
-                        val now = SystemClock.elapsedRealtime()
-                        if (now - lastTapMs <= 320L) {
-                            lastTapMs = 0L
-                            if (player.isPlaying) player.pause() else player.play()
-                        } else {
-                            lastTapMs = now
-                            showHud = !showHud
-                        }
-                    },
-            )
-        }
-
-        // Always reserve the external bottom slot so toggling controls never shifts or resizes the video.
+        // Tap toggles floating controls; double-tap toggles play/pause.
         Box(
             Modifier
-                .fillMaxWidth()
-                .height(146.dp)
-                .wrapContentHeight(align = Alignment.Top, unbounded = true),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            if (showHud) {
+                .fillMaxSize()
+                .background(Color(0x01000000))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastTapMs <= 320L) {
+                        lastTapMs = 0L
+                        if (player.isPlaying) player.pause() else player.play()
+                    } else {
+                        lastTapMs = now
+                        showHud = !showHud
+                    }
+                },
+        )
+
+        if (showHud) {
+            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(12.dp)) {
+                CinemaGlassTheme {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .cinemaSurface()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = payload.title.ifBlank { "独立小窗" },
+                            style = PicoTheme.typography.bodyMedium,
+                            color = GlassInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SourceChoice("关闭") {
+                            runCatching { navigator.closeWindowContainer(slotId, slotId) }
+                            MiniPlayerManager.clearSlot(slotId)
+                        }
+                    }
+                }
+            }
+
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp)) {
                 CinemaGlassTheme {
                     Column(
                         modifier = Modifier
@@ -241,24 +253,6 @@ internal fun MiniPlayerWindowScreen(slotId: String) {
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = payload.title.ifBlank { "独立小窗" },
-                                style = PicoTheme.typography.bodyMedium,
-                                color = GlassInk,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            SourceChoice("关闭") {
-                                runCatching { navigator.closeWindowContainer(slotId, slotId) }
-                                MiniPlayerManager.clearSlot(slotId)
-                            }
-                        }
                         if (!payload.isLive && durMs > 0L) {
                             val shown = dragging?.toLong() ?: posMs.coerceIn(0L, durMs)
                             Row(

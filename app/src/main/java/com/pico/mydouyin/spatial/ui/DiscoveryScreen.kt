@@ -876,6 +876,14 @@ internal fun MineWorkbench(compact:Boolean=false,
     }
 }
 
+private val CardCornerShape = RoundedCornerShape(16.dp)
+private val BadgeCornerShape = RoundedCornerShape(8.dp)
+private val CardScrimBrush = Brush.verticalGradient(listOf(Color.Transparent, Color(0x6B000000)))
+private val CardPlaceholderBg = Color(0x18FFFFFF)
+private val LiveBadgeBg = Color(0xCC0D9488)
+private val DefaultBadgeBg = Color(0x990F172A)
+private val DurationBadgeBg = Color(0x8F000000)
+
 @Composable
 fun MediaCardTile(
     card: MediaCard,
@@ -887,7 +895,7 @@ fun MediaCardTile(
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(CardCornerShape)
             .spatialHoverEffect()
             .clickable(onClick = onClick)
             .padding(bottom = 4.dp),
@@ -897,8 +905,8 @@ fun MediaCardTile(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(ratio)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0x18FFFFFF)),
+                .clip(CardCornerShape)
+                .background(CardPlaceholderBg),
         ) {
             CoreAsyncImage(
                 url = card.cover,
@@ -913,9 +921,7 @@ fun MediaCardTile(
                     .fillMaxWidth()
                     .height(48.dp)
                     .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(listOf(Color.Transparent, Color(0x6B000000))),
-                    ),
+                    .background(CardScrimBrush),
             )
 
             val topBadge = when {
@@ -929,8 +935,8 @@ fun MediaCardTile(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(10.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (card.isLive) Color(0xCC0D9488) else Color(0x990F172A))
+                        .clip(BadgeCornerShape)
+                        .background(if (card.isLive) LiveBadgeBg else DefaultBadgeBg)
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                 ) {
                     Text(text = topBadge, style = PicoTheme.typography.bodyTiny, color = Color.White)
@@ -942,8 +948,8 @@ fun MediaCardTile(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(10.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0x8F000000))
+                        .clip(BadgeCornerShape)
+                        .background(DurationBadgeBg)
                         .padding(horizontal = 7.dp, vertical = 3.dp),
                 ) {
                     Text(
