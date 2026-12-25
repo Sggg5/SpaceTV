@@ -48,6 +48,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -86,6 +87,10 @@ import dev.margbug.mydouyin.tv.core.Mode
 fun DiscoveryScreen(modifier: Modifier = Modifier) {
     val navigator = LocalSpatialNavigator.current
     val selectedTab = SpatialAppStore.selectedTab
+    val ctx = LocalContext.current.applicationContext
+    val libraryPrefs = remember { ctx.getSharedPreferences("film-flags", android.content.Context.MODE_PRIVATE) }
+    var libraryTab by remember { mutableStateOf(libraryPrefs.getString("tab", "影片") ?: "影片") }
+    val browserBarState = remember { BrowserBarState() }
     var sourcePage by remember { mutableStateOf("TVBox") }
     var smbRefresh by remember { mutableStateOf(0) }
     var hppRefresh by remember { mutableStateOf(0) }
@@ -130,6 +135,12 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
                 selectedTab = selectedTab,
                 sourcePage = sourcePage,
                 onSelectSourcePage = { sourcePage = it },
+                libraryTab = libraryTab,
+                onSelectLibraryTab = {
+                    libraryTab = it
+                    libraryPrefs.edit().putString("tab", it).apply()
+                },
+                browserBarState = browserBarState,
                 onOpenPlayer = {
                     navigator.openWindowContainer(
                         SpatialAppStore.PLAYER_WINDOW_ID,
@@ -194,8 +205,16 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
             // Main Body
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when (selectedTab) {
-                    PrimaryTab.BROWSER -> BrowserWorkbench(smbRefresh, openCardInPlayer)
-                    PrimaryTab.SMB -> LibraryWorkbench(smbRefresh, openCardInPlayer)
+                    PrimaryTab.BROWSER -> BrowserWorkbench(smbRefresh, openCardInPlayer, headerState = browserBarState)
+                    PrimaryTab.SMB -> LibraryWorkbench(
+                        refresh = smbRefresh,
+                        onPlay = openCardInPlayer,
+                        externalTab = libraryTab,
+                        onSelectExternalTab = {
+                            libraryTab = it
+                            libraryPrefs.edit().putString("tab", it).apply()
+                        },
+                    )
                     PrimaryTab.TVBOX -> Box(Modifier.fillMaxSize()) {
                         if (sourcePage == "HGhub") HppWorkbench(hppRefresh, openCardInPlayer)
                         else ModeFeedWorkbench(onPlay = openCardInPlayer)
@@ -229,6 +248,9 @@ private fun DiscoveryHeader(
     selectedTab: PrimaryTab,
     sourcePage: String,
     onSelectSourcePage: (String) -> Unit,
+    libraryTab: String,
+    onSelectLibraryTab: (String) -> Unit,
+    browserBarState: BrowserBarState,
     onOpenPlayer: () -> Unit,
     onRefresh: () -> Unit,
 ) {
@@ -240,46 +262,77 @@ private fun DiscoveryHeader(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Left: category/channel options inline in the top bar (old top-left title removed).
+        // Left: category/channel options, library tabs, or browser address bar inline in the top bar.
         Row(
             modifier = Modifier.weight(1f),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (selectedTab == PrimaryTab.TVBOX) {
-                SourceChoice("TVBox", sourcePage == "TVBox") { onSelectSourcePage("TVBox") }
-                SourceChoice("HGhub", sourcePage == "HGhub") { onSelectSourcePage("HGhub") }
-            }
-            val showChannels = selectedTab.mode != null &&
-                !(selectedTab == PrimaryTab.TVBOX && sourcePage == "HGhub") &&
-                channels.isNotEmpty()
-            if (showChannels) {
-                LazyRow(
-                    modifier = Modifier.weight(1f, fill = false),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(end = 8.dp),
-                ) {
-                    items(channels, key = { it.id }) { ch ->
-                        val active = selectedChannel?.id == ch.id
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (active) GlassActive else Color(0x24FFFFFF))
-                                .spatialHoverEffect()
-                                .clickable { SpatialAppStore.selectChannel(ch) }
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+            when (selectedTab) {
+                PrimaryTab.BROWSER -> {
+                    SourceIconChoice(R.drawable.ic_ctrl_back, "后退") { browserBarState.onBack() }
+                    SourceIconChoice(R.drawable.ic_ctrl_forward, "前进") { browserBarState.onForward() }
+                    SourceIconChoice(
+                        if (browserBarState.loading) R.drawable.ic_ctrl_exit else R.drawable.ic_refresh,
+                        if (browserBarState.loading) "停止" else "刷新",
+                    ) { browserBarState.onReloadOrStop() }
+                    com.pico.spatial.ui.design.TextField(
+                        value = browserBarState.addressInput,
+                        onValueChange = { browserBarState.addressInput = it },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text("输入网页地址，例如 https://...", color = GlassSecondary) },
+                    )
+                    SourceChoice("进入", true) { browserBarState.onNavigate(browserBarState.addressInput) }
+                }
+                PrimaryTab.SMB -> {
+                    LazyRow(
+                        modifier = Modifier.weight(1f, fill = false),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        contentPadding = PaddingValues(end = 8.dp),
+                    ) {
+                        items(LIBRARY_TABS) { name ->
+                            SourceChoice(name, libraryTab == name) { onSelectLibraryTab(name) }
+                        }
+                    }
+                }
+                else -> {
+                    if (selectedTab == PrimaryTab.TVBOX) {
+                        SourceChoice("TVBox", sourcePage == "TVBox") { onSelectSourcePage("TVBox") }
+                        SourceChoice("HGhub", sourcePage == "HGhub") { onSelectSourcePage("HGhub") }
+                    }
+                    val showChannels = selectedTab.mode != null &&
+                        !(selectedTab == PrimaryTab.TVBOX && sourcePage == "HGhub") &&
+                        channels.isNotEmpty()
+                    if (showChannels) {
+                        LazyRow(
+                            modifier = Modifier.weight(1f, fill = false),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(end = 8.dp),
                         ) {
-                            Text(
-                                text = ch.title,
-                                style = PicoTheme.typography.labelLarge,
-                                color = GlassInk,
-                            )
+                            items(channels, key = { it.id }) { ch ->
+                                val active = selectedChannel?.id == ch.id
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (active) GlassActive else Color(0x24FFFFFF))
+                                        .spatialHoverEffect()
+                                        .clickable { SpatialAppStore.selectChannel(ch) }
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                ) {
+                                    Text(
+                                        text = ch.title,
+                                        style = PicoTheme.typography.labelLarge,
+                                        color = GlassInk,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
             val currentTitle = SpatialAppStore.currentSession?.title
-            if (!currentTitle.isNullOrBlank()) {
+            if (selectedTab != PrimaryTab.BROWSER && !currentTitle.isNullOrBlank()) {
                 Box(
                     modifier = Modifier
                         .widthIn(max = 220.dp)
@@ -850,7 +903,7 @@ internal fun MineWorkbench(compact:Boolean=false,
                     }
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(if(compact) 2 else 4),
+                        columns = GridCells.Fixed(if (compact) 2 else 5),
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -901,6 +954,7 @@ internal fun MineWorkbench(compact:Boolean=false,
     }
 }
 
+private val DurationBadgeRegex = Regex("""^\d{1,2}:\d{2}(:\d{2})?$""")
 private val CardCornerShape = RoundedCornerShape(16.dp)
 private val BadgeCornerShape = RoundedCornerShape(8.dp)
 private val CardScrimBrush = Brush.verticalGradient(listOf(Color.Transparent, Color(0x6B000000)))
@@ -949,9 +1003,12 @@ fun MediaCardTile(
                     .background(CardScrimBrush),
             )
 
+            val cleanedBadge = card.badge.trim().takeUnless {
+                card.durationSec > 0 && DurationBadgeRegex.matches(it)
+            }.orEmpty()
             val topBadge = when {
                 card.isLive -> "LIVE"
-                card.badge.isNotBlank() -> card.badge
+                cleanedBadge.isNotBlank() -> cleanedBadge
                 card.totalEpisodes > 0 -> "共${card.totalEpisodes}集"
                 else -> ""
             }

@@ -52,10 +52,36 @@ internal object MiniPlayerManager {
     val SLOTS = listOf(SLOT_1_ID, SLOT_2_ID)
 
     private val payloads = mutableStateMapOf<String, MiniPlayerPayload>()
+    private val players = mutableMapOf<String, ExoPlayer>()
 
     fun activeCount(): Int = payloads.size
 
     fun payloadFor(slotId: String): MiniPlayerPayload? = payloads[slotId]
+
+    fun registerPlayer(slotId: String, player: ExoPlayer) {
+        players[slotId] = player
+    }
+
+    fun unregisterPlayer(slotId: String, player: ExoPlayer) {
+        if (players[slotId] === player) players.remove(slotId)
+    }
+
+    fun syncPosition(streamUrl: String, positionMs: Long, excludeSlotId: String? = null) {
+        if (streamUrl.isBlank()) return
+        val target = positionMs.coerceAtLeast(0L)
+        players.forEach { (id, p) ->
+            if (id != excludeSlotId && payloads[id]?.streamUrl == streamUrl && payloads[id]?.isLive != true) {
+                if (kotlin.math.abs(p.currentPosition - target) > 600L) {
+                    runCatching { p.seekTo(target) }
+                }
+            }
+        }
+        if (excludeSlotId != null && SpatialAppStore.currentSession?.streamUrl == streamUrl && SpatialAppStore.currentSession?.isLive != true) {
+            if (kotlin.math.abs(SpatialAppStore.playbackEngine.positionMs - target) > 600L) {
+                SpatialAppStore.playbackEngine.seekTo(target)
+            }
+        }
+    }
 
     fun clearSlot(slotId: String) {
         payloads.remove(slotId)
@@ -144,7 +170,27 @@ internal fun MiniPlayerWindowScreen(slotId: String) {
     }
 
     DisposableEffect(player) {
+        MiniPlayerManager.registerPlayer(slotId, player)
+        var initialSynced = false
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (!initialSynced && playbackState == Player.STATE_READY && !payload.isLive) {
+                    initialSynced = true
+                    val target = if (SpatialAppStore.currentSession?.streamUrl == payload.streamUrl) {
+                        SpatialAppStore.playbackEngine.positionMs.coerceAtLeast(0L)
+                    } else {
+                        payload.startPositionMs.coerceAtLeast(0L)
+                    }
+                    if (target > 0L && kotlin.math.abs(player.currentPosition - target) > 600L) {
+                        player.seekTo(target)
+                    }
+                }
+            }
+        }
+        player.addListener(listener)
         onDispose {
+            player.removeListener(listener)
+            MiniPlayerManager.unregisterPlayer(slotId, player)
             runCatching {
                 player.stop()
                 player.release()
@@ -267,7 +313,11 @@ internal fun MiniPlayerWindowScreen(slotId: String) {
                                         valueRange = 0f..durMs.toFloat(),
                                         onValueChange = { dragging = it },
                                         onValueChangeFinished = {
-                                            dragging?.let { player.seekTo(it.toLong()) }
+                                            dragging?.let {
+                                                val target = it.toLong()
+                                                player.seekTo(target)
+                                                MiniPlayerManager.syncPosition(payload.streamUrl, target, excludeSlotId = slotId)
+                                            }
                                             dragging = null
                                         },
                                     )
@@ -282,14 +332,22 @@ internal fun MiniPlayerWindowScreen(slotId: String) {
                         ) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (!payload.isLive) {
-                                    SourceChoice("-10s") { player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L)) }
+                                    SourceChoice("-10s") {
+                                        val target = (player.currentPosition - 10_000L).coerceAtLeast(0L)
+                                        player.seekTo(target)
+                                        MiniPlayerManager.syncPosition(payload.streamUrl, target, excludeSlotId = slotId)
+                                    }
                                 }
                                 SourceChoice(if (isPlaying) "暂停" else "播放", true) {
                                     if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
                                     if (player.isPlaying) player.pause() else player.play()
                                 }
                                 if (!payload.isLive) {
-                                    SourceChoice("+10s") { player.seekTo((player.currentPosition + 10_000L).coerceAtMost(durMs.coerceAtLeast(0L))) }
+                                    SourceChoice("+10s") {
+                                        val target = (player.currentPosition + 10_000L).coerceAtMost(durMs.coerceAtLeast(0L))
+                                        player.seekTo(target)
+                                        MiniPlayerManager.syncPosition(payload.streamUrl, target, excludeSlotId = slotId)
+                                    }
                                 }
                             }
                             SourceChoice(if (isMuted) "静音中" else "有声", !isMuted) {

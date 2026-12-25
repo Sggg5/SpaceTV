@@ -400,7 +400,9 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                     },
                                     onSeekCommit = {
                                         isDraggingSeek = false
-                                        engine.seekTo(dragSeekMs.toLong())
+                                        val target = dragSeekMs.toLong()
+                                        engine.seekTo(target)
+                                        SpatialAppStore.currentSession?.streamUrl?.let { MiniPlayerManager.syncPosition(it, target) }
                                     },
                                     stereo = stereo,
                                     strength = strength,

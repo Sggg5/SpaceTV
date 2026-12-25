@@ -86,24 +86,44 @@ private object FilmIndex {
     }
 }
 
+internal val LIBRARY_TABS = listOf("影片","SMB","DLNA","网盘","本地","目录管理","JavMaster")
+
 @Composable
-internal fun LibraryWorkbench(refresh:Int,onPlay:(MediaCard,List<MediaCard>)->Unit) {
+internal fun LibraryWorkbench(
+    refresh:Int,
+    onPlay:(MediaCard,List<MediaCard>)->Unit,
+    externalTab:String?=null,
+    onSelectExternalTab:((String)->Unit)?=null,
+) {
     val c=LocalContext.current.applicationContext
     val index=FilmIndex
     val prefs=remember { c.getSharedPreferences("film-flags",Context.MODE_PRIVATE) }
-    var tab by remember { mutableStateOf(prefs.getString("tab","影片") ?: "影片") } 
-    LaunchedEffect(tab) { prefs.edit().putString("tab",tab).apply() }
+    var tab by remember { mutableStateOf(prefs.getString("tab","影片") ?: "影片") }
+    var detail by remember { mutableStateOf<Film?>(null) }
+    val activeTab = externalTab ?: tab
+    fun setTab(next:String) {
+        tab=next
+        onSelectExternalTab?.invoke(next)
+        detail=null
+        if(!index.busy) index.notice=""
+    }
+    LaunchedEffect(activeTab) {
+        prefs.edit().putString("tab",activeTab).apply()
+        if(externalTab!=null) {
+            detail=null
+            if(!index.busy) index.notice=""
+        }
+    }
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(prefs.getString("filter","全部") ?: "全部") }
     LaunchedEffect(filter) { prefs.edit().putString("filter",filter).apply() }
     var fav by remember { mutableStateOf(prefs.getStringSet("fav",emptySet()).orEmpty().toSet()) }
     var seen by remember { mutableStateOf(prefs.getStringSet("seen",emptySet()).orEmpty().toSet()) }
-    var detail by remember { mutableStateOf<Film?>(null) }
     var address by remember { mutableStateOf("") }
 
     fun add(root:String) {
         if(index.busy) return
-        tab="影片"; query=""; filter="全部"; detail=null
+        setTab("影片"); query=""; filter="全部"; detail=null
         index.scan(c,root)
     }
     LaunchedEffect(Unit) { index.load(c) }
@@ -138,16 +158,18 @@ internal fun LibraryWorkbench(refresh:Int,onPlay:(MediaCard,List<MediaCard>)->Un
         }.sortedBy { it.title.lowercase() }
     }
     Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        LazyRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-            items(listOf("影片","SMB","DLNA","网盘","本地","目录管理","JavMaster")) { name ->
-                SourceChoice(name,tab==name) { tab=name; detail=null; if(!index.busy) index.notice="" }
+        if(externalTab==null) {
+            LazyRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                items(LIBRARY_TABS) { name ->
+                    SourceChoice(name,activeTab==name) { setTab(name) }
+                }
             }
         }
         if(index.notice.isNotEmpty() || index.busy) Row {
             Text(index.notice.ifEmpty { "读取资源库…" },Modifier.weight(1f),color=GlassInk)
             if(index.job!=null) SourceChoice("停止扫描") { index.job?.cancel() }
         }
-        when(tab) {
+        when(activeTab) {
             "DLNA" -> DlnaBrowser(refresh,onPlay)
             "SMB" -> SmbWorkbench(refresh,::add,onPlay)
             "本地" -> {
@@ -275,7 +297,7 @@ internal fun LibraryWorkbench(refresh:Int,onPlay:(MediaCard,List<MediaCard>)->Un
                         Text(Uri.decode(root)+" · "+index.folders[root]?.size+" 部",color=GlassInk)
                         Row {
                             SourceChoice("重新扫描") { add(root) }
-                            if(root.isDavRoot()) SourceChoice("重新授权") { address=root; tab="网盘" }
+                            if(root.isDavRoot()) SourceChoice("重新授权") { address=root; setTab("网盘") }
                             SourceChoice("移除") {
                                 if(!index.busy) {
                                     index.file(c,root).delete()

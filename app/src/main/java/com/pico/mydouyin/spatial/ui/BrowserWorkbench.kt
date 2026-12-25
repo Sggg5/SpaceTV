@@ -42,6 +42,28 @@ private const val KEY_BOOKMARKS = "bookmarks_v1"
 
 private data class BrowserBookmark(val title: String, val url: String)
 
+private val BUILTIN_SITES = listOf(
+    "百度" to "https://www.baidu.com",
+    "哔哩哔哩" to "https://www.bilibili.com",
+    "抖音网页版" to "https://www.douyin.com",
+    "爱奇艺" to "https://www.iqiyi.com",
+    "腾讯视频" to "https://v.qq.com",
+    "优酷" to "https://www.youku.com",
+    "YouTube" to "https://www.youtube.com",
+    "必应" to "https://www.bing.com",
+)
+
+internal class BrowserBarState {
+    var addressInput by mutableStateOf("")
+    var canBack by mutableStateOf(false)
+    var canForward by mutableStateOf(false)
+    var loading by mutableStateOf(false)
+    var onBack: () -> Unit = {}
+    var onForward: () -> Unit = {}
+    var onReloadOrStop: () -> Unit = {}
+    var onNavigate: (String) -> Unit = {}
+}
+
 private data class SniffedVideo(
     val url: String,
     val title: String,
@@ -210,11 +232,21 @@ private val SPACE_BROWSER_SCRIPT = """
 })();
 """.trimIndent()
 
+@OptIn(ExperimentalLayoutApi::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-internal fun BrowserWorkbench(refresh: Int, onPlay: (MediaCard, List<MediaCard>) -> Unit) {
+internal fun BrowserWorkbench(
+    refresh: Int,
+    onPlay: (MediaCard, List<MediaCard>) -> Unit,
+    headerState: BrowserBarState? = null,
+) {
     val ctx = LocalContext.current.applicationContext
-    var addressInput by remember { mutableStateOf("") }
+    var localAddressInput by remember { mutableStateOf("") }
+    fun getAddressInput(): String = headerState?.addressInput ?: localAddressInput
+    fun setAddressInput(value: String) {
+        localAddressInput = value
+        headerState?.addressInput = value
+    }
     var currentUrl by remember { mutableStateOf("") }
     var pageTitle by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
@@ -253,7 +285,7 @@ internal fun BrowserWorkbench(refresh: Int, onPlay: (MediaCard, List<MediaCard>)
             return
         }
         statusMsg = ""
-        addressInput = normalized
+        setAddressInput(normalized)
         currentUrl = normalized
         sniffed.clear()
         showMediaList = false
@@ -293,31 +325,53 @@ internal fun BrowserWorkbench(refresh: Int, onPlay: (MediaCard, List<MediaCard>)
         }
     }
 
+    LaunchedEffect(canBack, canForward, loading, headerState) {
+        headerState?.let {
+            it.canBack = canBack
+            it.canForward = canForward
+            it.loading = loading
+        }
+    }
+
+    SideEffect {
+        headerState?.let {
+            it.onBack = { if (canBack) webViewRef?.goBack() }
+            it.onForward = { if (canForward) webViewRef?.goForward() }
+            it.onReloadOrStop = {
+                if (loading) webViewRef?.stopLoading()
+                else if (currentUrl.isNotEmpty()) webViewRef?.reload()
+            }
+            it.onNavigate = { url -> navigate(url) }
+        }
+    }
+
     val isBookmarked = remember(currentUrl, bookmarks) {
         currentUrl.isNotEmpty() && bookmarks.any { it.url == currentUrl }
     }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Address & navigation bar
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_back,"后退") { if (canBack) webViewRef?.goBack() }
-            SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_forward,"前进") { if (canForward) webViewRef?.goForward() }
-            SourceIconChoice(if (loading) com.pico.mydouyin.spatial.R.drawable.ic_ctrl_exit else com.pico.mydouyin.spatial.R.drawable.ic_refresh,if (loading) "停止" else "刷新") {
-                if (loading) webViewRef?.stopLoading()
-                else if (currentUrl.isNotEmpty()) webViewRef?.reload()
+        // Address & navigation bar (rendered in DiscoveryHeader when headerState is provided)
+        if (headerState == null) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_back,"后退") { if (canBack) webViewRef?.goBack() }
+                SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_forward,"前进") { if (canForward) webViewRef?.goForward() }
+                SourceIconChoice(if (loading) com.pico.mydouyin.spatial.R.drawable.ic_ctrl_exit else com.pico.mydouyin.spatial.R.drawable.ic_refresh,if (loading) "停止" else "刷新") {
+                    if (loading) webViewRef?.stopLoading()
+                    else if (currentUrl.isNotEmpty()) webViewRef?.reload()
+                }
+                TextField(
+                    value = getAddressInput(),
+                    onValueChange = { setAddressInput(it) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("输入网页地址，例如 https://...", color = GlassSecondary) }
+                )
+                SourceChoice("进入", true) { navigate(getAddressInput()) }
             }
-            TextField(
-                value = addressInput,
-                onValueChange = { addressInput = it },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("输入网页地址，例如 https://...", color = GlassSecondary) }
-            )
-            SourceChoice("进入", true) { navigate(addressInput) }
         }
 
         // Spatial ergonomics bar
@@ -329,7 +383,7 @@ internal fun BrowserWorkbench(refresh: Int, onPlay: (MediaCard, List<MediaCard>)
             if (currentUrl.isNotEmpty()) {
                 SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_home,"主页") {
                     currentUrl = ""
-                    addressInput = ""
+                    setAddressInput("")
                     sniffed.clear()
                     showMediaList = false
                 }
@@ -449,6 +503,16 @@ internal fun BrowserWorkbench(refresh: Int, onPlay: (MediaCard, List<MediaCard>)
                     "输入任意网页地址即可浏览；播放网页视频或检测到 HLS / MP4 直链时，顶部会出现「沉浸播放」按钮，一键切入空间影院（支持氛围光晕、字幕贴屏与 2D 转 3D）。",
                     color = GlassSecondary
                 )
+                Text("常用网站", color = GlassInk)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    BUILTIN_SITES.forEach { (name, url) ->
+                        SourceChoice(name) { navigate(url) }
+                    }
+                }
                 if (bookmarks.isEmpty()) {
                     Text("暂无书签。打开网页后点上方「收藏」即可保存到这里。", color = GlassSecondary)
                 } else {
@@ -513,7 +577,7 @@ internal fun BrowserWorkbench(refresh: Int, onPlay: (MediaCard, List<MediaCard>)
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                 loading = true
                                 if (!url.isNullOrBlank() && url.startsWith("http")) {
-                                    addressInput = url
+                                    setAddressInput(url)
                                     currentUrl = url
                                 }
                                 canBack = view?.canGoBack() == true
