@@ -181,6 +181,7 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
             // Main Body
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when (selectedTab) {
+                    PrimaryTab.BROWSER -> BrowserWorkbench(smbRefresh, openCardInPlayer)
                     PrimaryTab.SMB -> LibraryWorkbench(smbRefresh, openCardInPlayer)
                     PrimaryTab.TVBOX -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -952,7 +953,7 @@ private fun tabIconRes(tab: PrimaryTab): Int = when (tab) {
     PrimaryTab.DOUYIN -> R.drawable.ic_tab_douyin
     PrimaryTab.HONGGUO -> R.drawable.ic_tab_drama
     PrimaryTab.BILI -> R.drawable.ic_tab_bili
-    PrimaryTab.LIVE -> R.drawable.ic_tab_live
+    PrimaryTab.BROWSER -> R.drawable.ic_tab_browser
     PrimaryTab.SMB -> R.drawable.ic_tab_smb
     PrimaryTab.TVBOX -> R.drawable.ic_tab_tvbox
     PrimaryTab.SEARCH -> R.drawable.ic_tab_search

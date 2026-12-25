@@ -139,7 +139,7 @@ internal fun LibraryWorkbench(refresh:Int,onPlay:(MediaCard,List<MediaCard>)->Un
     }
     Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         LazyRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-            items(listOf("影片","SMB","DLNA","网盘","本地","浏览器","目录管理","JavMaster")) { name ->
+            items(listOf("影片","SMB","DLNA","网盘","本地","目录管理","JavMaster")) { name ->
                 SourceChoice(name,tab==name) { tab=name; detail=null; if(!index.busy) index.notice="" }
             }
         }
@@ -150,7 +150,6 @@ internal fun LibraryWorkbench(refresh:Int,onPlay:(MediaCard,List<MediaCard>)->Un
         when(tab) {
             "DLNA" -> DlnaBrowser(refresh,onPlay)
             "SMB" -> SmbWorkbench(refresh,::add,onPlay)
-            "浏览器" -> BrowserWorkbench(refresh,onPlay)
             "本地" -> {
                 val permTick=LibraryPicker.permissionResult.value
                 var hasPerm by remember(permTick) { mutableStateOf(LibraryPicker.hasMediaPermission(c)) }

@@ -61,7 +61,7 @@ enum class PrimaryTab(val id: String, val title: String, val mode: Mode?) {
     DOUYIN("douyin", "抖音", Mode.DOUYIN),
     HONGGUO("hongguo", "红果", Mode.HONGGUO),
     BILI("bili", "B站", Mode.BILI),
-    LIVE("live", "直播", Mode.LIVE),
+    BROWSER("browser", "浏览器", null),
     SMB("smb", "资源库", null),
     TVBOX("tvbox", "TVBox / HGhub", Mode.TVBOX),
     SEARCH("search", "搜索", null),
