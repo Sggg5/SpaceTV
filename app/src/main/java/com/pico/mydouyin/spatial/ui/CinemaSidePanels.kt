@@ -25,8 +25,8 @@ internal class CinemaPanels {
 
     @Composable fun Buttons() {
         Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
-            SourceChoice("主页",home) { home=!home }
-            SourceChoice("选集",details) { details=!details }
+            SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_home,"主页",home) { home=!home }
+            SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_comments,"评论/选集",details) { details=!details }
             if(home || details) {
                 SourceChoice("聚焦") { home=false; details=false }
             }

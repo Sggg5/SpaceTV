@@ -1,6 +1,9 @@
 package com.pico.mydouyin.spatial.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import com.pico.spatial.ui.foundation.content.AttachmentPanelStyle
 import com.pico.spatial.ui.foundation.gesture.detectSpatialTapGesture
 import com.pico.spatial.tracking.controller.ControllerTrackingProvider
@@ -245,6 +248,12 @@ internal fun ProjectionScreen() {
     }
     var hudVisible by remember { mutableStateOf(true) }
     var sliderDragging by remember { mutableStateOf(false) }
+    var leftSideActive by remember { mutableStateOf(false) }
+    var rightSideActive by remember { mutableStateOf(false) }
+    LaunchedEffect(frame != null, sides.home, sides.details) {
+        if (frame == null || !sides.home) leftSideActive = false
+        if (frame == null || !sides.details) rightSideActive = false
+    }
     var immersivePose by remember(view.projection) { mutableStateOf(ImmersivePose()) }
     fun entityPose(entity:Entity)=entity.components[TransformComponent::class.java]
         ?: TransformComponent().also { entity.components.set(it) }
@@ -306,14 +315,14 @@ internal fun ProjectionScreen() {
             view=view.copy(eyes=view.eyes.copy(horizontal=next))
             Store.showToast("瞳距偏移 $next")
         }
-    },dragLocked=sliderDragging)
+    },dragLocked=sliderDragging || leftSideActive || rightSideActive)
     else ImmersiveShortcut(immersivePose,view.projection==Projection.FULL,{ immersivePose=it },{ applyStageTransform(placement,it) },{ centered++ },{ step ->
         val next=(view.eyes.horizontal+step).coerceIn(-40,40)
         if(next!=view.eyes.horizontal) {
             view=view.copy(eyes=view.eyes.copy(horizontal=next))
             Store.showToast("瞳距偏移 $next")
         }
-    },dragLocked=sliderDragging)
+    },dragLocked=sliderDragging || leftSideActive || rightSideActive)
     if(!hudVisible) DisposableEffect(Unit) {
         val provider=runCatching { ControllerTrackingProvider() }.getOrNull()
         val armed=java.util.concurrent.atomic.AtomicBoolean(false)
@@ -470,7 +479,41 @@ internal fun ProjectionScreen() {
         attachments={
             for(side in listOf(-1,1)) {
                 AttachmentPanel("side$side",style=cinemaPanelStyle,size=sideSize,alignment=AttachmentPanelComponent.Alignment.CENTER) {
-                    if(frame!=null && (if(side<0) sides.home else sides.details)) CinemaGlassTheme { sides.Panel(side<0) }
+                    if(frame!=null && (if(side<0) sides.home else sides.details)) {
+                        val hoverSource = remember(side) { MutableInteractionSource() }
+                        val hovered by hoverSource.collectIsHoveredAsState()
+                        var pressed by remember(side) { mutableStateOf(false) }
+                        val active = hovered || pressed
+                        LaunchedEffect(side, active) {
+                            if (side < 0) leftSideActive = active else rightSideActive = active
+                        }
+                        DisposableEffect(side) {
+                            onDispose {
+                                if (side < 0) leftSideActive = false else rightSideActive = false
+                            }
+                        }
+                        CinemaGlassTheme {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .hoverable(hoverSource)
+                                    .pointerInput(side) {
+                                        try {
+                                            awaitPointerEventScope {
+                                                while (true) {
+                                                    pressed = awaitPointerEvent(PointerEventPass.Initial)
+                                                        .changes.any { it.pressed }
+                                                }
+                                            }
+                                        } finally {
+                                            pressed = false
+                                        }
+                                    },
+                            ) {
+                                sides.Panel(side < 0)
+                            }
+                        }
+                    }
                 }
             }
             AttachmentPanel("captions",IntSize(1600,420),AttachmentPanelComponent.Alignment.CENTER) {
@@ -718,6 +761,7 @@ internal fun FullWidthSeekBar(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,place:(CinemaPlacement)->Unit,route:StereoRoute,strength:PicoStrengthControl,choose3D:(Packing,Boolean)->Unit,v:ViewSpec,set:(ViewSpec)->Unit,center:()->Unit,exit:()->Unit,visible:Boolean,show:(Boolean)->Unit,onSliderDragging:(Boolean)->Unit) {
     val engine=Store.playbackEngine
@@ -875,11 +919,15 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                     Text(formatDurationMs(duration),color=GlassInk)
                 }
             }
-            Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
+            FlowRow(
+                modifier=Modifier.fillMaxWidth(),
+                horizontalArrangement=Arrangement.spacedBy(7.dp,Alignment.CenterHorizontally),
+                verticalArrangement=Arrangement.spacedBy(6.dp),
+            ) {
                 if(engine.durationMs>0) SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_replay10,"快退10秒") { engine.seekTo((engine.positionMs-10000).coerceAtLeast(0)) }
                 SourceIconChoice(if(engine.isPlaying) com.pico.mydouyin.spatial.R.drawable.ic_ctrl_pause else com.pico.mydouyin.spatial.R.drawable.ic_ctrl_play,if(engine.isPlaying) "暂停" else "播放",true) { engine.togglePlayPause() }
                 if(engine.durationMs>0) SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_forward10,"快进10秒") { engine.seekTo((engine.positionMs+10000).coerceAtMost(engine.durationMs)) }
-                Spacer(Modifier.width(1.dp).height(24.dp).background(GlassInk.copy(alpha=.18f)))
+                Spacer(Modifier.width(1.dp).height(24.dp).align(Alignment.CenterVertically).background(GlassInk.copy(alpha=.18f)))
                 SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_subtitles,"字幕",menu=="captions") { menu=if(menu=="captions") "" else "captions" }
                 if(Store.playQueue.size>1) {
                     SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_playlist,"播放列表",menu=="playlist") { menu=if(menu=="playlist") "" else "playlist" }
@@ -892,14 +940,14 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                 }
                 if(v.projection==Projection.CINEMA) {
                     SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_screen,"调屏",menu=="screen") { menu=if(menu=="screen") "" else "screen" }
-                    Spacer(Modifier.width(1.dp).height(24.dp).background(GlassInk.copy(alpha=.18f)))
+                    Spacer(Modifier.width(1.dp).height(24.dp).align(Alignment.CenterVertically).background(GlassInk.copy(alpha=.18f)))
                     sides.Buttons()
                 } else {
                     SourceChoice("舒适",menu=="comfort" || menu=="align" || menu=="more") {
                         menu=if(menu=="comfort" || menu=="align" || menu=="more") "" else "comfort"
                     }
                 }
-                Spacer(Modifier.width(1.dp).height(24.dp).background(GlassInk.copy(alpha=.18f)))
+                Spacer(Modifier.width(1.dp).height(24.dp).align(Alignment.CenterVertically).background(GlassInk.copy(alpha=.18f)))
                 SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_exit,"退出",false,exit)
             }
         }
