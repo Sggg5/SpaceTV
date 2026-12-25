@@ -183,7 +183,12 @@ class SpatialPlaybackEngine(
                 if (canFallback && com.pico.mydouyin.spatial.state.SpatialAppStore.tryAutoFallbackQuality(detail.ifBlank { error.errorCodeName })) {
                     return
                 }
-                errorMessage = summary
+                val diag = buildString {
+                    if (videoWidth > 0 && videoHeight > 0) append("${videoWidth}×${videoHeight} · ")
+                    append(error.errorCodeName)
+                    if (detail.isNotBlank() && detail !in base) append(" · $detail")
+                }
+                errorMessage = "$base（$diag）"
             }
         })
 

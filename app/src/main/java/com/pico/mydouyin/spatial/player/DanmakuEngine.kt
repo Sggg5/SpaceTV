@@ -32,6 +32,10 @@ class DanmakuEngine(
 ) {
     var visibleItems by mutableStateOf<List<ActiveDanmaku>>(emptyList())
         private set
+    /** Full sorted danmaku list (VOD or recent live) for the side-panel follower list. */
+    var allItems by mutableStateOf<List<DanmakuItem>>(emptyList())
+        private set
+    val isLiveMode: Boolean get() = currentInfo.mode == DanmakuMode.LIVE
 
     private var currentInfo: DanmakuInfo = DanmakuInfo()
     private val vodItems = mutableListOf<DanmakuItem>()
@@ -74,6 +78,7 @@ class DanmakuEngine(
         fetchedSegments.clear()
         liveBuffer.clear()
         visibleItems = emptyList()
+        allItems = emptyList()
     }
 
     fun updatePlaybackPosition(positionMs: Long, enabled: Boolean) {
@@ -114,6 +119,7 @@ class DanmakuEngine(
                         if (token != generation) return@launch
                         vodItems.addAll(items)
                         vodItems.sortBy { it.timeSec }
+                        allItems = vodItems.toList()
                     }
                 }
             }
@@ -138,6 +144,7 @@ class DanmakuEngine(
                         val now = android.os.SystemClock.elapsedRealtime() / 1000.0
                         liveBuffer.addAll(items.take(100).map { it.copy(timeSec = now) })
                         if (liveBuffer.size > 300) liveBuffer.subList(0, liveBuffer.size - 300).clear()
+                        allItems = liveBuffer.toList()
                     }
                 }
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {}

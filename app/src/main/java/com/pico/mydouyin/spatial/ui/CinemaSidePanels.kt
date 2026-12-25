@@ -27,6 +27,9 @@ internal class CinemaPanels {
         Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
             SourceChoice("主页",home) { home=!home }
             SourceChoice("选集",details) { details=!details }
+            if(home || details) {
+                SourceChoice("聚焦") { home=false; details=false }
+            }
         }
     }
 
@@ -79,7 +82,7 @@ internal class CinemaPanels {
         }
         Row(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically) {
             LazyRow(Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                items(listOf("评论","选集","列表")) { name ->
+                items(listOf("评论","弹幕","选集","列表")) { name ->
                     SourceChoice(name,active==name) { page=name }
                 }
             }
@@ -87,6 +90,7 @@ internal class CinemaPanels {
         }
         when(active) {
             "评论" -> CommentsDrawerTab()
+            "弹幕" -> DanmakuListTab()
             "选集" -> EpisodesDetailDrawerTab()
             else -> LazyColumn(verticalArrangement=Arrangement.spacedBy(6.dp)) {
                 if(queue.isEmpty()) item { Text("暂无播放列表",color=GlassInk) }
@@ -95,6 +99,71 @@ internal class CinemaPanels {
                         modifier=Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                             .background(if(card==Store.currentCard) GlassActive else GlassButton)
                             .clickable { Store.playCard(card,queue) }.padding(14.dp))
+                }
+            }
+        }
+    }
+
+    /** Danmaku list that auto-follows playback progress and pauses follow on manual scroll. */
+    @Composable private fun DanmakuListTab() {
+        val danmaku = Store.danmakuEngine
+        val engine = Store.playbackEngine
+        val items = danmaku.allItems
+        val isLive = danmaku.isLiveMode
+        val listState = rememberLazyListState()
+        var follow by remember { mutableStateOf(true) }
+        val posSec = engine.positionMs / 1000.0
+
+        // Pause auto-follow when the user scrolls manually.
+        LaunchedEffect(listState.isScrollInProgress) {
+            if (listState.isScrollInProgress) follow = false
+        }
+
+        val currentIdx = remember(items, posSec, isLive) {
+            if (items.isEmpty()) -1
+            else if (isLive) items.lastIndex
+            else items.indexOfLast { it.timeSec <= posSec }.coerceAtLeast(0)
+        }
+
+        LaunchedEffect(currentIdx, follow, items.size) {
+            if (follow && currentIdx >= 0 && currentIdx < items.size && !listState.isScrollInProgress) {
+                val target = (currentIdx - 2).coerceAtLeast(0)
+                runCatching { listState.animateScrollToItem(target) }
+            }
+        }
+
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("弹幕 (${items.size})", color = GlassInk, modifier = Modifier.weight(1f))
+            if (!follow) {
+                SourceChoice("跟随") { follow = true }
+            }
+        }
+        if (items.isEmpty()) {
+            Text("当前视频暂无弹幕", color = GlassSecondary)
+        } else {
+            LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                itemsIndexed(items) { idx, item ->
+                    val isCurrent = !isLive && idx == currentIdx
+                    val ts = item.timeSec.toLong().coerceAtLeast(0L)
+                    val label = if (isLive) item.text else "%02d:%02d  %s".format(ts / 60, ts % 60, item.text)
+                    Text(
+                        label,
+                        color = if (isCurrent) androidx.compose.ui.graphics.Color.White else GlassInk,
+                        maxLines = 2,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isCurrent) GlassActive else GlassButton)
+                            .clickable(enabled = !isLive) {
+                                engine.seekTo(ts * 1000L)
+                                follow = true
+                            }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                    )
                 }
             }
         }
