@@ -248,10 +248,25 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                             }
                         } finally { interacting = false }
                     }) {
-                        Box(Modifier.fillMaxSize().background(Color(0x01000000)).clickable(
-                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                            indication = null,
-                        ) { visible = !visible })
+                        var lastTapMs by remember { mutableStateOf(0L) }
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(Color(0x01000000))
+                                .clickable(
+                                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                    indication = null,
+                                ) {
+                                    val now = android.os.SystemClock.elapsedRealtime()
+                                    if (now - lastTapMs <= 320L) {
+                                        lastTapMs = 0L
+                                        engine.togglePlayPause()
+                                    } else {
+                                        lastTapMs = now
+                                        visible = !visible
+                                    }
+                                }
+                        )
                         // 2. Danmaku Overlay
                         if (engine.danmakuEnabled) {
                             DanmakuOverlay(Modifier.fillMaxSize())

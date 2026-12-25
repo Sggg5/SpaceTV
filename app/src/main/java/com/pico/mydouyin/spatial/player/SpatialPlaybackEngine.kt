@@ -169,7 +169,21 @@ class SpatialPlaybackEngine(
                     else -> cause?.message?.take(80).orEmpty()
                 }
                 val base=error.localizedMessage ?: error.errorCodeName
-                errorMessage = if (detail.isNotBlank() && detail !in base) "$base（$detail）" else base
+                val summary = if (detail.isNotBlank() && detail !in base) "$base（$detail）" else base
+                // Try session-only automatic quality downgrade on source/IO/decoder errors.
+                val code = error.errorCode
+                val canFallback = code == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                    code == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                    code == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+                    code == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
+                    code == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                    code == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                    code == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ||
+                    code == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
+                if (canFallback && com.pico.mydouyin.spatial.state.SpatialAppStore.tryAutoFallbackQuality(detail.ifBlank { error.errorCodeName })) {
+                    return
+                }
+                errorMessage = summary
             }
         })
 

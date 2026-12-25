@@ -2,7 +2,10 @@ package com.pico.mydouyin.spatial.platform
 
 import android.os.SystemClock
 import android.os.Bundle
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import java.lang.ref.WeakReference
 import com.pico.mydouyin.spatial.ui.LibraryPicker
@@ -43,11 +46,25 @@ class LaunchActivity : SpatialLaunchActivity() {
             return true
         }
     }
+    private var screenOffReceiver: BroadcastReceiver? = null
+
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         current=WeakReference(this)
+        // Auto-pause active playback when the headset enters sleep / is taken off.
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                    SpatialAppStore.playbackEngine.pause()
+                }
+            }
+        }
+        screenOffReceiver = receiver
+        runCatching { registerReceiver(receiver, IntentFilter(Intent.ACTION_SCREEN_OFF)) }
     }
     override fun onDestroy() {
+        screenOffReceiver?.let { runCatching { unregisterReceiver(it) } }
+        screenOffReceiver = null
         if(current?.get()===this) current=null
         super.onDestroy()
     }

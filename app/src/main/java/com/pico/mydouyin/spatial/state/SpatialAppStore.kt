@@ -620,6 +620,34 @@ object SpatialAppStore {
         )
     }
 
+    private var fallbackKey: String = ""
+    private val attemptedQualities = mutableSetOf<String>()
+
+    /**
+     * Automatically steps down one quality tier for the current video when playback hits a
+     * source / IO / decoder error (inspired by BiCoBiCo), without changing saved preferences.
+     */
+    fun tryAutoFallbackQuality(errorSummary: String): Boolean {
+        val card = currentCard ?: return false
+        val session = currentSession ?: return false
+        if (session.isLive || session.qualities.size <= 1 || playLoading) return false
+        val key = "${session.source.id}:${session.id}:${session.currentEpisodeIndex}"
+        if (key != fallbackKey) {
+            fallbackKey = key
+            attemptedQualities.clear()
+        }
+        val activeIdx = session.qualities.indexOfFirst { it.active }.takeIf { it >= 0 } ?: 0
+        attemptedQualities.add(session.qualities[activeIdx].id)
+        // Prefer the next lower tier in the list; if already at the end, try any untried option.
+        val next = session.qualities.drop(activeIdx + 1).firstOrNull { it.id !in attemptedQualities }
+            ?: session.qualities.firstOrNull { it.id !in attemptedQualities }
+            ?: return false
+        attemptedQualities.add(next.id)
+        showToast("当前画质异常（$errorSummary），已自动切换至 ${next.label}")
+        switchQuality(next.id)
+        return true
+    }
+
     fun switchQuality(qualityId: String) {
         val card = currentCard ?: return
         val session = currentSession ?: return

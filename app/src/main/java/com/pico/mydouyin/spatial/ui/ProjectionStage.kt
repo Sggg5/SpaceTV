@@ -803,7 +803,7 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                     listOf("关闭" to 0,"AI抠像" to 3).forEach { (label,am) ->
                         SourceChoice(label,v.eyes.alphaMode==am) {
                             if(am==3 && !com.pico.mydouyin.spatial.player.RvmMatting.isAvailable(ctx)) {
-                                Store.showToast("需放置 rvm_mobilenetv3.onnx 至应用目录 /rvm/")
+                                Store.showToast("AI抠像模型未就绪")
                             } else {
                                 set(v.copy(eyes=v.eyes.copy(alphaMode=am)))
                             }
@@ -821,13 +821,20 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                 } else if(v.projection==Projection.CINEMA && route==StereoRoute.AI) {
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
                         Text("AI 深度 ${(v.eyes.aiDepth*100).toInt()}%",color=GlassInk)
-                        Box(Modifier.weight(1f),propagateMinConstraints=true) {
-                            Slider(value=v.eyes.aiDepth,valueRange=.25f..2.5f,
+                        Box(Modifier.weight(1f)) {
+                            FullWidthSeekBar(
+                                value=v.eyes.aiDepth,
+                                valueRange=.25f..2.5f,
                                 onValueChange={ set(v.copy(eyes=v.eyes.copy(aiDepth=it))) },
-                                sliderSpec=SliderDefaults.Regular)
+                                onValueChangeFinished={},
+                            )
                         }
                         SourceChoice(if(v.eyes.fitOutlines) "轮廓贴合 · 开" else "轮廓贴合",v.eyes.fitOutlines) {
                             set(v.copy(eyes=v.eyes.copy(fitOutlines=!v.eyes.fitOutlines)))
+                        }
+                        SourceChoice("重置3D") {
+                            set(v.copy(eyes=v.eyes.copy(aiDepth=1f,fitOutlines=false,horizontal=0,vertical=0,swap=false)))
+                            Store.showToast("已重置 3D 参数")
                         }
                     }
                 }
