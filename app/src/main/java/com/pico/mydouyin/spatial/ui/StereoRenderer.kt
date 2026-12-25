@@ -720,8 +720,16 @@ internal class StereoRenderer(
                     color.rgb=displayRGB(color.rgb);
                     if(alphaMode==3 && rvmReady==1){
                         vec2 muv=clamp(vec2(local.x,1.-local.y),0.,1.);
-                        float m=texture2D(rvmMap,muv).r;
-                        float a=smoothstep(alphaEdge,alphaEdge+.16,m);
+                        // 5-tap edge-aware matte smoothing to reduce low-res mask blockiness.
+                        vec2 ms=vec2(1./384.,1./216.);
+                        float m0=texture2D(rvmMap,muv).r;
+                        float m1=texture2D(rvmMap,clamp(muv+vec2(ms.x,0.),0.,1.)).r;
+                        float m2=texture2D(rvmMap,clamp(muv-vec2(ms.x,0.),0.,1.)).r;
+                        float m3=texture2D(rvmMap,clamp(muv+vec2(0.,ms.y),0.,1.)).r;
+                        float m4=texture2D(rvmMap,clamp(muv-vec2(0.,ms.y),0.,1.)).r;
+                        float m=(m0*2.+m1+m2+m3+m4)/6.;
+                        float edge=clamp(alphaEdge,.02,.45);
+                        float a=smoothstep(edge,edge+.10,m);
                         bool guardRow=(uv.y*videoScale)>=1.;
                         vec4 outC=cinemaEdge(q,color.rgb,guardRow);
                         gl_FragColor=vec4(outC.rgb*a,outC.a*a);
@@ -775,8 +783,15 @@ internal class StereoRenderer(
                     color.rgb=displayRGB(color.rgb);
                     if(alphaMode==3 && rvmReady==1){
                         vec2 muv=clamp(vec2(local.x,1.-local.y),0.,1.);
-                        float m=texture2D(rvmMap,muv).r;
-                        float a=smoothstep(alphaEdge,alphaEdge+.16,m);
+                        vec2 ms=vec2(1./384.,1./216.);
+                        float m0=texture2D(rvmMap,muv).r;
+                        float m1=texture2D(rvmMap,clamp(muv+vec2(ms.x,0.),0.,1.)).r;
+                        float m2=texture2D(rvmMap,clamp(muv-vec2(ms.x,0.),0.,1.)).r;
+                        float m3=texture2D(rvmMap,clamp(muv+vec2(0.,ms.y),0.,1.)).r;
+                        float m4=texture2D(rvmMap,clamp(muv-vec2(0.,ms.y),0.,1.)).r;
+                        float m=(m0*2.+m1+m2+m3+m4)/6.;
+                        float edge=clamp(alphaEdge,.02,.45);
+                        float a=smoothstep(edge,edge+.10,m);
                         gl_FragColor=vec4(color.rgb*a,a);
                         return;
                     }
@@ -969,7 +984,7 @@ internal class StereoRenderer(
                 }
             }
             val activeRvm=rvmSession
-            if(activeRvm!=null && !rvmBusy && !rvmFailed && now-lastRvmMs>=150L) {
+            if(activeRvm!=null && !rvmBusy && !rvmFailed && now-lastRvmMs>=80L) {
                 lastRvmMs=now
                 rvmBusy=true
                 val rw=com.pico.mydouyin.spatial.player.RvmMatting.IN_W

@@ -17,8 +17,8 @@ import java.nio.FloatBuffer
 internal object RvmMatting {
     const val MODEL_NAME = "rvm_mobilenetv3.onnx"
     private const val ASSET_PATH = "rvm/$MODEL_NAME"
-    const val IN_W = 256
-    const val IN_H = 144
+    const val IN_W = 384
+    const val IN_H = 216
 
     @Volatile var appContext: Context? = null
 
@@ -53,8 +53,13 @@ internal object RvmMatting {
     }
 
     fun create(context: Context): RvmSession? {
-        val file = ensureModelFile(context) ?: return null
+        val file = ensureModelFile(context) ?: run {
+            Log.w("RvmMatting", "RVM model file unavailable")
+            return null
+        }
+        Log.i("RvmMatting", "Loading RVM model from ${file.absolutePath} (${file.length()} bytes)")
         return runCatching { RvmSession(file) }
+            .onSuccess { Log.i("RvmMatting", "RVM session ready") }
             .onFailure { Log.w("RvmMatting", "Failed to load RVM model", it) }
             .getOrNull()
     }
@@ -92,15 +97,17 @@ internal class RvmSession(modelFile: File) : AutoCloseable {
             val w = RvmMatting.IN_W
             val h = RvmMatting.IN_H
             val plane = w * h
-            rgba.rewind()
-            for (i in 0 until plane) {
-                val r = (rgba.get().toInt() and 0xFF) / 255f
-                val g = (rgba.get().toInt() and 0xFF) / 255f
-                val b = (rgba.get().toInt() and 0xFF) / 255f
-                rgba.get() // alpha
-                srcFloats[i] = r
-                srcFloats[plane + i] = g
-                srcFloats[plane * 2 + i] = b
+            // GL glReadPixels rows start at the bottom; RVM expects top-first planar RGB.
+            for (y in 0 until h) {
+                val srcRow = (h - 1 - y) * w * 4
+                val dstRow = y * w
+                for (x in 0 until w) {
+                    val p = srcRow + x * 4
+                    val dst = dstRow + x
+                    srcFloats[dst] = (rgba.get(p).toInt() and 0xFF) / 255f
+                    srcFloats[plane + dst] = (rgba.get(p + 1).toInt() and 0xFF) / 255f
+                    srcFloats[plane * 2 + dst] = (rgba.get(p + 2).toInt() and 0xFF) / 255f
+                }
             }
             val inputs = HashMap<String, OnnxTensor>(6)
             inputs["src"] = OnnxTensor.createTensor(env, FloatBuffer.wrap(srcFloats), srcShape)

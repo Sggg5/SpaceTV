@@ -176,7 +176,7 @@ internal fun ProjectionScreen() {
     // Keep the user's 2D-to-3D conversion toggle persistent across videos and sessions.
     val convert=sides.conversion
     var nativeFailed by remember(source,convert) { mutableStateOf(false) }
-    val route=stereoRoute(frame!=null && convert && view.packing==Packing.MONO,nativeFailed,width,height)
+    val route=stereoRoute(frame!=null && convert && view.packing==Packing.MONO && view.eyes.alphaMode==0,nativeFailed,width,height)
     val cinemaEyes=if(frame!=null && (route!=StereoRoute.FLAT || view.packing!=Packing.MONO)) 2 else 1
     val displayMode=if(cinemaEyes==2) Packing.SBS.mode else view.packing.mode
     var colorUnavailable by remember(source) { mutableStateOf(false) }
@@ -547,7 +547,7 @@ internal fun ProjectionScreen() {
         runCatching { captionOverlay.show(captionSnap,aspect) }
             .onFailure { android.util.Log.w("Projection","Caption overlay texture failed",it) }
     }
-    DisposableEffect(packedMode,width,height,frame,route,displayMode,view.eyes.alphaMode!=0) {
+    DisposableEffect(packedMode,width,height,frame,route,displayMode,frame==null && view.eyes.alphaMode!=0) {
         val material=VideoMaterial(if(frame!=null || view.eyes.alphaMode!=0) BlendingMode.TRANSPARENT else BlendingMode.OPAQUE,displayMode,MaterialCullingMode.NONE)
         // setMaterial releases its predecessor. Own the material until the renderer is detached.
         material.toGlobal()
