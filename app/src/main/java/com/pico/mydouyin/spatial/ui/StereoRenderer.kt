@@ -57,6 +57,16 @@ internal class StereoRenderer(
     private val srIn = ByteBuffer.allocateDirect(com.pico.mydouyin.spatial.player.QuickSr.IN_W * com.pico.mydouyin.spatial.player.QuickSr.IN_H * 4)
     private val srOut = ByteBuffer.allocateDirect(com.pico.mydouyin.spatial.player.QuickSr.OUT_W * com.pico.mydouyin.spatial.player.QuickSr.OUT_H * 4)
     private var srTex = 0
+    // Real-time Robust Video Matting (RVM MobileNetV3 ONNX) foreground alpha state.
+    private val rvmWorker = Executors.newSingleThreadExecutor()
+    @Volatile private var rvmSession: com.pico.mydouyin.spatial.player.RvmSession? = null
+    @Volatile private var rvmInitStarted = false
+    @Volatile private var rvmFailed = false
+    @Volatile private var rvmBusy = false
+    @Volatile private var rvmHasTexture = false
+    private val rvmIn = ByteBuffer.allocateDirect(com.pico.mydouyin.spatial.player.RvmMatting.IN_W * com.pico.mydouyin.spatial.player.RvmMatting.IN_H * 4)
+    private val rvmOut = ByteBuffer.allocateDirect(com.pico.mydouyin.spatial.player.RvmMatting.IN_W * com.pico.mydouyin.spatial.player.RvmMatting.IN_H)
+    private var rvmTex = 0
     @Volatile private var closed = false
     private var display = EGL_NO_DISPLAY
     private var context = EGL_NO_CONTEXT
@@ -309,6 +319,9 @@ internal class StereoRenderer(
             srWorker.execute { srSession?.close(); srSession = null }
             srWorker.shutdown()
             if (srTex != 0) { glDeleteTextures(1, intArrayOf(srTex), 0); srTex = 0 }
+            rvmWorker.execute { rvmSession?.close(); rvmSession = null }
+            rvmWorker.shutdown()
+            if (rvmTex != 0) { glDeleteTextures(1, intArrayOf(rvmTex), 0); rvmTex = 0 }
             releaseInterp()
             source?.setOnFrameAvailableListener(null)
             decoder?.release()
@@ -416,6 +429,8 @@ internal class StereoRenderer(
             uniform int enhance;
             uniform int alphaMode;
             uniform float alphaEdge;
+            uniform int rvmReady;
+            uniform sampler2D rvmMap;
             uniform int exchange;
             uniform int singleEye;
             uniform int cinemaEye;
@@ -737,6 +752,13 @@ internal class StereoRenderer(
                     vec4 color=readEye(p,lo,hi);
                     color.rgb=applyEnhance(p,lo,hi,color.rgb);
                     color.rgb=displayRGB(color.rgb);
+                    if(alphaMode==3 && rvmReady==1){
+                        vec2 muv=clamp(vec2(local.x,1.-local.y),0.,1.);
+                        float m=texture2D(rvmMap,muv).r;
+                        float a=smoothstep(alphaEdge,alphaEdge+.16,m);
+                        gl_FragColor=vec4(color.rgb*a,a);
+                        return;
+                    }
                     if(mode==8){
                         vec2 q=movieUV*2.-1.;
                         bool guardRow=(uv.y*videoScale)>=1.;
@@ -790,6 +812,9 @@ internal class StereoRenderer(
         srTex = texture(6, GL_TEXTURE_2D, "srMap")
         val dummyPx = ByteBuffer.allocateDirect(4).apply { put(byteArrayOf(0,0,0,255.toByte())); rewind() }
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, dummyPx)
+        rvmTex = texture(7, GL_TEXTURE_2D, "rvmMap")
+        val whitePx = ByteBuffer.allocateDirect(1).apply { put(255.toByte()); rewind() }
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, 1, 1, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, whitePx)
         glActiveTexture(GL_TEXTURE0)
         val fb = IntArray(1)
         glGenFramebuffers(1,fb,0)
@@ -909,6 +934,59 @@ internal class StereoRenderer(
         glUniform1i(glGetUniformLocation(program,"enhance"),correction.enhance)
         glUniform1i(glGetUniformLocation(program,"alphaMode"),correction.alphaMode)
         glUniform1f(glGetUniformLocation(program,"alphaEdge"),correction.alphaEdge)
+        glUniform1i(glGetUniformLocation(program,"rvmReady"),if(correction.alphaMode==3 && rvmHasTexture) 1 else 0)
+        if(sample && correction.alphaMode==3) {
+            if(!rvmInitStarted && !rvmFailed) {
+                val appCtx=com.pico.mydouyin.spatial.player.RvmMatting.appContext
+                if(appCtx!=null) {
+                    rvmInitStarted=true
+                    rvmWorker.execute {
+                        val s=com.pico.mydouyin.spatial.player.RvmMatting.create(appCtx)
+                        if(s!=null && !closed) rvmSession=s
+                        else { s?.close(); rvmFailed=true }
+                    }
+                }
+            }
+            val activeRvm=rvmSession
+            if(activeRvm!=null && !rvmBusy && !rvmFailed) {
+                rvmBusy=true
+                val rw=com.pico.mydouyin.spatial.player.RvmMatting.IN_W
+                val rh=com.pico.mydouyin.spatial.player.RvmMatting.IN_H
+                glBindFramebuffer(GL_FRAMEBUFFER,sampleFbo)
+                draw(11,rw,rh)
+                rvmIn.rewind()
+                glReadPixels(0,0,rw,rh,GL_RGBA,GL_UNSIGNED_BYTE,rvmIn)
+                glBindFramebuffer(GL_FRAMEBUFFER,0)
+                rvmWorker.execute {
+                    val ok=try { activeRvm.segment(rvmIn,rvmOut) } catch(t:Throwable) {
+                        android.util.Log.w("StereoRenderer","RVM segment failed",t)
+                        false
+                    }
+                    if(ok && !closed) {
+                        gl.post {
+                            try {
+                                if(!closed && correction.alphaMode==3) guarded {
+                                    if(!rvmHasTexture) {
+                                        glActiveTexture(GL_TEXTURE7)
+                                        glBindTexture(GL_TEXTURE_2D,rvmTex)
+                                        glTexImage2D(GL_TEXTURE_2D,0,GL_LUMINANCE,rw,rh,0,GL_LUMINANCE,GL_UNSIGNED_BYTE,null)
+                                        glUniform1i(glGetUniformLocation(program,"rvmMap"),7)
+                                    }
+                                    glActiveTexture(GL_TEXTURE7)
+                                    glBindTexture(GL_TEXTURE_2D,rvmTex)
+                                    rvmOut.rewind()
+                                    glTexSubImage2D(GL_TEXTURE_2D,0,0,0,rw,rh,GL_LUMINANCE,GL_UNSIGNED_BYTE,rvmOut)
+                                    glActiveTexture(GL_TEXTURE0)
+                                    rvmHasTexture=true
+                                }
+                            } finally { rvmBusy=false }
+                        }
+                    } else {
+                        rvmBusy=false
+                    }
+                }
+            }
+        }
         glUniform1i(glGetUniformLocation(program,"srReady"),if(correction.enhance==4 && srHasTexture) 1 else 0)
         if(sample && correction.enhance==4) {
             if(!srInitStarted && !srFailed) {

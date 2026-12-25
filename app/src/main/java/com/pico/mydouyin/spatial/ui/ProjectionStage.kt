@@ -162,6 +162,7 @@ internal fun ProjectionScreen() {
         if(view.packing==Packing.TB) height/2 else height,aspect) else null
     val app=LocalContext.current.applicationContext
     com.pico.mydouyin.spatial.player.RifeNative.modelRootDir=app.noBackupFilesDir
+    com.pico.mydouyin.spatial.player.RvmMatting.appContext=app
     val strength=remember {
         PicoStrengthControl(prefs.getInt("picoDepth",PicoStrength.MODERATE.level)) { level ->
             prefs.edit().putInt("picoDepth",level).apply()

@@ -16,18 +16,44 @@ import java.nio.FloatBuffer
  */
 internal object RvmMatting {
     const val MODEL_NAME = "rvm_mobilenetv3.onnx"
+    private const val ASSET_PATH = "rvm/$MODEL_NAME"
     const val IN_W = 256
     const val IN_H = 144
+
+    @Volatile var appContext: Context? = null
 
     fun modelFile(context: Context): File =
         File(File(context.noBackupFilesDir, "rvm"), MODEL_NAME)
 
+    fun hasAsset(context: Context): Boolean = runCatching {
+        context.assets.open(ASSET_PATH).use { it.available() > 0 }
+    }.getOrDefault(false)
+
     fun isAvailable(context: Context): Boolean =
-        modelFile(context).let { it.isFile && it.length() > 1024L }
+        modelFile(context).let { it.isFile && it.length() > 1024L } || hasAsset(context)
+
+    fun ensureModelFile(context: Context): File? {
+        val dst = modelFile(context)
+        if (dst.isFile && dst.length() > 1024L) return dst
+        return runCatching {
+            dst.parentFile?.mkdirs()
+            val tmp = File(dst.parentFile, "$MODEL_NAME.tmp")
+            context.assets.open(ASSET_PATH).use { input ->
+                tmp.outputStream().use { output -> input.copyTo(output) }
+            }
+            if (tmp.length() > 1024L) {
+                if (dst.exists()) dst.delete()
+                check(tmp.renameTo(dst)) { "Failed to rename RVM model" }
+                dst
+            } else {
+                tmp.delete()
+                null
+            }
+        }.onFailure { Log.w("RvmMatting", "Failed to extract RVM asset", it) }.getOrNull()
+    }
 
     fun create(context: Context): RvmSession? {
-        val file = modelFile(context)
-        if (!file.isFile || file.length() <= 1024L) return null
+        val file = ensureModelFile(context) ?: return null
         return runCatching { RvmSession(file) }
             .onFailure { Log.w("RvmMatting", "Failed to load RVM model", it) }
             .getOrNull()
