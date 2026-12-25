@@ -100,6 +100,7 @@ internal data class Film(val root:String,val path:String,val name:String,val tit
     val key get()=if(dlnaId!=null && folder!=null) dlnaKey(folder.server.key,dlnaId) else UUID.nameUUIDFromBytes((root+"\n"+path).toByteArray()).toString()
     val origin get()=when {
         root=="javmaster://library" -> "JavMaster"
+        root=="browser://web" -> "浏览器"
         root.startsWith("dlna:") -> "DLNA"
         root.startsWith("smb:") -> "SMB"
         root.isDavRoot() -> "网盘"
@@ -110,6 +111,7 @@ internal data class Film(val root:String,val path:String,val name:String,val tit
 
 internal object LibraryPlayback {
     val credentials=ConcurrentHashMap<String,String>()
+    val browserHeaders=ConcurrentHashMap<String,Map<String,String>>()
     private val tracks=ConcurrentHashMap<String,Film>()
     val client=OkHttpClient.Builder().followSslRedirects(false).build()
     fun card(f:Film):MediaCard {
@@ -140,6 +142,9 @@ internal object LibraryPlayback {
                 DataSource.Factory { SmbSource(host,f.path) }
             }
             "DLNA" -> OkHttpDataSource.Factory(client)
+            "浏览器" -> OkHttpDataSource.Factory(client.newBuilder().followRedirects(true).build()).apply {
+                browserHeaders[f.key]?.takeIf { it.isNotEmpty() }?.let { setDefaultRequestProperties(it) }
+            }
             "JavMaster" -> OkHttpDataSource.Factory(client.newBuilder().followRedirects(false).proxy(java.net.Proxy.NO_PROXY).build())
                 .setDefaultRequestProperties(mapOf("Authorization" to credentials.getValue(f.root)))
             "网盘" -> OkHttpDataSource.Factory(client).apply {
