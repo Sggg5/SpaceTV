@@ -115,6 +115,15 @@ internal fun LibraryWorkbench(refresh:Int,onPlay:(MediaCard,List<MediaCard>)->Un
             else add(picked)
         }
     }
+    val pickedVideo=LibraryPicker.videoResult.value
+    LaunchedEffect(pickedVideo) {
+        if(pickedVideo!=null) {
+            LibraryPicker.videoResult.value=null
+            val film=withContext(Dispatchers.IO) { LibraryFiles.filmFromUri(c,pickedVideo) }
+            val card=LibraryPlayback.card(film)
+            onPlay(card,listOf(card))
+        }
+    }
     val films=remember(index.folders.toMap(),query,filter,fav,seen) {
         index.folders.values.flatten().filter { f ->
             val matches=when(filter) {
@@ -174,20 +183,26 @@ internal fun LibraryWorkbench(refresh:Int,onPlay:(MediaCard,List<MediaCard>)->Un
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     SourceChoice("文件夹浏览",directMode) { directMode=true; hasAllFiles=android.os.Environment.isExternalStorageManager() }
                     SourceChoice("媒体库",!directMode) { directMode=false }
+                    SourceChoice("选择视频文件") {
+                        runCatching { check(com.pico.mydouyin.spatial.platform.LaunchActivity.chooseLocalVideo()) }
+                            .onFailure { index.notice="无法打开系统文件选择器" }
+                    }
                 }
                 if(directMode) {
                     if(hasAllFiles) {
                         SourceChoice("刷新文件夹") { localScanTick++ }
                         LocalFolderBrowser(localScanTick+refresh,onPlay)
                     } else {
-                        Text("允许访问所有文件后，可直接浏览头显存储中的文件夹和视频，包括尚未进入媒体库的视频。",color=GlassSecondary)
-                        SourceChoice("授权访问头显文件",true) {
-                            val appSettings=Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+c.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            val allSettings=Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            runCatching { c.startActivity(appSettings) }.recoverCatching { c.startActivity(allSettings) }
-                                .onFailure { index.notice="无法打开文件访问权限设置，请在系统设置中授权" }
+                        Text("允许访问所有文件后，可直接浏览头显存储中的文件夹和视频；若系统不支持该授权，也可直接点上方「选择视频文件」或切换到「媒体库」。",color=GlassSecondary)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            SourceChoice("授权访问头显文件",true) {
+                                val appSettings=Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+c.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                val allSettings=Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                runCatching { c.startActivity(appSettings) }.recoverCatching { c.startActivity(allSettings) }
+                                    .onFailure { index.notice="无法打开文件访问权限设置，请改用「选择视频文件」或「媒体库」" }
+                            }
+                            SourceChoice("已授权，刷新状态") { hasAllFiles=android.os.Environment.isExternalStorageManager() }
                         }
-                        SourceChoice("已授权，刷新状态") { hasAllFiles=android.os.Environment.isExternalStorageManager() }
                     }
                 } else {
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {

@@ -29,6 +29,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 class LibraryPicker : Activity() {
     companion object {
         internal val result=mutableStateOf<String?>(null)
+        internal val videoResult=mutableStateOf<Uri?>(null)
         internal val permissionResult=mutableStateOf(0)
         const val EXTRA_REQUEST_MEDIA="request_media"
         fun hasMediaPermission(ctx:Context):Boolean {
@@ -172,6 +173,14 @@ internal object LibraryFiles {
         }
         return fields("title").firstOrNull().orEmpty() to
             (fields("num")+fields("year")+names+fields("studio")+fields("genre")+fields("tag")).distinct().joinToString(" · ").take(1024)
+    }
+    fun filmFromUri(ctx:Context,uri:Uri):Film {
+        val name=runCatching {
+            ctx.contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use { c ->
+                if(c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/').orEmpty().ifBlank { "本地视频" }
+        return Film("local-file://picked",uri.toString(),name,name.substringBeforeLast('.'),"")
     }
     suspend fun scanMediaStore(ctx:Context):List<Film> = withContext(Dispatchers.IO) {
         val collection=MediaStore.Video.Media.EXTERNAL_CONTENT_URI

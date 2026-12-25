@@ -1,5 +1,8 @@
 package com.pico.mydouyin.spatial.ui
 
+internal const val BUILTIN_HPP_MANIFEST="https://raw.githubusercontent.com/poisonhs/HGhub-Plugin/main/manifest/manifest.json"
+internal fun hppSubscription(stored:String?):String = stored?.trim() ?: BUILTIN_HPP_MANIFEST
+
 internal data class HppUpdate(val link:HppLink,val from:String)
 internal data class HppCheck(val updates:List<HppUpdate>,val skipped:Int)
 

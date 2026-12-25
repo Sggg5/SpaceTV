@@ -4,6 +4,7 @@ import okhttp3.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.MediaType.Companion.toMediaType
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.InetAddress
 import java.util.concurrent.TimeUnit
@@ -11,6 +12,7 @@ import java.util.concurrent.TimeUnit
 // A separate client: never expose the core's cookies, localhost or app credentials.
 object HppJs {
     private const val MAX = 2097152L
+    /** Shared with ExoPlayer / image loading: no whole-call timeout, because one video stream is one call. */
     val http = OkHttpClient.Builder()
         .proxy(java.net.Proxy.NO_PROXY)
         .dns(object : Dns {
@@ -27,11 +29,12 @@ object HppJs {
             chain.proceed(chain.request())
         }
         .followSslRedirects(false)
-        .callTimeout(10, TimeUnit.SECONDS)
         .build()
+    /** Plugin bridge calls only: a single page/API request may take up to 20 s. */
+    private val api = http.newBuilder().callTimeout(20, TimeUnit.SECONDS).build()
 
     init { System.loadLibrary("hppjs") }
-    private external fun run(code: ByteArray, runner: ByteArray, network: Boolean): ByteArray?
+    private external fun run(code: ByteArray, runner: ByteArray, network: Boolean, timeoutSec: Int): ByteArray?
 
     fun url(s: String): HttpUrl = s.toHttpUrl().also {
         require(it.isHttps && it.username.isEmpty() && it.password.isEmpty()) { "仅支持 HTTPS 公网地址" }
@@ -42,7 +45,7 @@ object HppJs {
         p.optJSONObject("query")?.let { q -> q.keys().forEach { u.addQueryParameter(it,q.getString(it)) } }
         val builder = Request.Builder().url(u.build())
         p.optJSONObject("headers")?.let { h -> h.keys().forEach {
-            if (it.lowercase() in setOf("accept","content-type","referer","user-agent","origin","accept-language","x-app-name","x-app-version","x-time-zone"))
+            if (it.lowercase() in ALLOWED_HEADERS)
                 builder.header(it,h.getString(it))
         } }
         when(p.optString("method","GET").uppercase()) {
@@ -59,23 +62,33 @@ object HppJs {
             }
             else -> error("仅支持 GET / HEAD / POST")
         }
-        return http.newCall(builder.build()).execute().use { r ->
+        return api.newCall(builder.build()).execute().use { r ->
             val data = if (r.request.method.equals("HEAD", ignoreCase = true)) "" else {
                 val source = checkNotNull(r.body).source()
                 require(!source.request(MAX+1)) { "响应超过 2 MiB" }
                 source.readUtf8()
             }
+            // headers is a map, so repeated Set-Cookie lines would collapse; plugins such as youzi read setCookies.
             JSONObject().put("ok",r.isSuccessful).put("status",r.code).put("url",r.request.url.toString())
                 .put("headers",JSONObject(r.headers.associate { it.first.lowercase() to it.second }))
+                .put("setCookies",JSONArray(r.headers.values("Set-Cookie")))
                 .put("data",data)
         }
     }
+
+    // Headers the bundled HGhub sources actually send. There is no cookie jar or credential store here:
+    // Cookie/Authorization values come only from what the plugin itself computed or received.
+    private val ALLOWED_HEADERS=setOf(
+        "accept","accept-language","authorization","cache-control","content-type","cookie","origin","pragma",
+        "range","referer","user-agent","x-app-name","x-app-version","x-requested-with","x-time-zone"
+    )
 
     private val host=ThreadLocal<HppHost>()
     @Suppress("unused")
     fun fetch(bytes: ByteArray): ByteArray = checkNotNull(host.get()).invoke(JSONObject(bytes.decodeToString()))
 
-    fun call(code: String, action: String, args: JSONObject): JSONObject {
+    /** @param timeoutSec whole-script budget; a single HTTP request may take up to 20 s of it. */
+    fun call(code: String, action: String, args: JSONObject, timeoutSec: Int = 60): JSONObject {
         val bytes = code.toByteArray()
         require(bytes.size <= MAX) { "插件超过 2 MiB" }
         val runner = """
@@ -108,7 +121,7 @@ object HppJs {
                 log:{warn(){},info(){},debug(){},error(){}},
                 storage:{get:async k=>storage.get(k),set:async(k,v)=>{storage.set(k,v)},delete:async k=>storage.delete(k)},
                 crypto:{aesEncrypt:(o,v)=>aes(o,v,true),aesDecrypt:(o,v)=>aes(o,v,false),
-                  digest:(alg,v)=>new Uint8Array(bridge("digest",{alg,value:encode(v)}))},
+                  digest:(alg,v)=>new Uint8Array(typeof v==="string"?bridge("digest",{alg,text:v}):bridge("digest",{alg,value:encode(v)}))},
                 codec:{base64Decode:decode,base64Encode:encode,hexEncode:v=>Array.from(v,b=>b.toString(16).padStart(2,"0")).join(""),
                   utf8Decode:v=>decodeURIComponent(Array.from(v,b=>"%"+b.toString(16).padStart(2,"0")).join("")),
                   utf8Encode:s=>new Uint8Array(Array.from(unescape(encodeURIComponent(s)),c=>c.charCodeAt(0)))},
@@ -154,9 +167,14 @@ object HppJs {
             }catch(e){globalThis.__out=JSON.stringify({error:String(e.message||e)})}
         """.trimIndent()
         host.set(HppHost())
-        val raw = try { run(bytes,runner.toByteArray(),action!="meta") } finally { host.remove() } ?: error("插件格式不兼容、超时或超出运行限制")
+        val raw = try { run(bytes,runner.toByteArray(),action!="meta",timeoutSec) } finally { host.remove() }
+            ?: error("插件运行失败（格式不兼容或内存超限）")
         val response = JSONObject(raw.decodeToString())
-        if (response.has("error")) error(response.getString("error").take(180))
+        if (response.has("error")) when(val message=response.getString("error")) {
+            "timeout" -> error("视频源响应超时（${timeoutSec} 秒），请稍后重试或换一个源")
+            "failed" -> error("视频源没有返回结果（脚本异常或缺少运行能力）")
+            else -> error(message.take(180))
+        }
         return response.getJSONObject("result")
     }
 }

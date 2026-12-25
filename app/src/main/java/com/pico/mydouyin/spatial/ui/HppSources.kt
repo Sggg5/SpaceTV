@@ -105,9 +105,9 @@ internal class HppSources(context: Context,private val download:(String)->JSONOb
         return HppPreview(source=src)
     }
 
-    fun browse(src:HppSource, query:String, cursor:Any?):Pair<List<MediaCard>,Any?> {
+    fun browse(src:HppSource, query:String, cursor:Any?, timeoutSec:Int=60):Pair<List<MediaCard>,Any?> {
         val response=HppJs.call(src.code,if(query.isBlank()) "home" else "search",
-            JSONObject().put("query",query).put("cursor",cursor).put("settings",src.settings))
+            JSONObject().put("query",query).put("cursor",cursor).put("settings",src.settings),timeoutSec)
         val cards=response.optJSONArray("items").objects().take(150).map { row ->
             val raw=row.optJSONObject("cover")?.optString("url") ?: row.optString("cover")
             MediaCard(source=Mode.of("hghub"),id=row.getString("id"),title=row.getString("title"),
@@ -126,7 +126,8 @@ internal class HppSources(context: Context,private val download:(String)->JSONOb
             Episode(index=i,id=e.getString("id"),title=e.optString("label","第 ${i+1} 集"))
         }
         val headers=stream.optJSONObject("headers")
-        val allowed=listOf("referer","origin","user-agent","accept")
+        // Stream headers come from the plugin itself (e.g. youzi passes a guest Cookie for its own CDN).
+        val allowed=listOf("referer","origin","user-agent","accept","cookie")
         val format=stream.optString("format").takeUnless { it.isBlank() || it=="auto" } ?: url.encodedPath.substringAfterLast('.')
         PlaySession(sessionId="hpp:"+UUID.randomUUID(), source=card.source,id=card.id,
             title=card.title,author=src.name,cover=card.cover,episodes=episodes,currentEpisodeIndex=index,

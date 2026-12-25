@@ -298,6 +298,11 @@ object SpatialAppStore {
         }
     }
 
+    /** Runs a suspend task on the app-wide scope so it survives a composable being disposed. */
+    fun launchApp(block: suspend () -> Unit) {
+        scope.launch { block() }
+    }
+
     private fun subscribeCoreEvents(c: CoreClient) {
         eventsJob?.cancel()
         eventsJob = scope.launch {
@@ -561,6 +566,22 @@ object SpatialAppStore {
             runCatching { c.deleteHistory(card.source, card.id) }
                 .onSuccess { historyItems = historyItems.filterNot { it.source == card.source && it.id == card.id } }
         }
+    }
+
+    /** Ends the current playback for good and releases the player. Used when leaving immersive mode. */
+    fun stopPlayback() {
+        playJob?.cancel()
+        playJob = null
+        episodeLookup?.cancel()
+        episodeLookup = null
+        playLoading = false
+        playError = null
+        playQueue = emptyList()
+        queueIndex = -1
+        currentSession = null
+        currentCard = null
+        currentActions = PlayActions()
+        playbackEngine.stopAndRelease()
     }
 
     fun playCard(card: MediaCard, queue: List<MediaCard> = emptyList()) {

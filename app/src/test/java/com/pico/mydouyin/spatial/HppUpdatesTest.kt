@@ -4,6 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HppUpdatesTest {
+    @Test fun builtInSubscriptionPreservesChoice() {
+        assertEquals(BUILTIN_HPP_MANIFEST,hppSubscription(null))
+        assertEquals("",hppSubscription(""))
+        assertEquals("https://example.com/list.json",hppSubscription(" https://example.com/list.json "))
+    }
     @Test fun versionOrder() {
         assertTrue(compareHppVersions("1.10","1.9.9")!!>0)
         assertEquals(0,compareHppVersions("v1.0.0+build","1"))

@@ -122,7 +122,7 @@ internal fun ProjectionScreen() {
         val savedEnhance=prefs.getInt("enhance",0).coerceIn(0,4)
         val savedInterpMode=prefs.getInt("interpMode",if(prefs.getBoolean("interp",false)) 1 else 0).coerceIn(0,2)
         val savedGlow=if(view.projection==Projection.CINEMA) prefs.getFloat("glow",.85f) else view.eyes.glow
-        val savedGlowStyle=prefs.getInt("glowStyle",0).coerceIn(0,3)
+        val savedGlowStyle=prefs.getInt("glowStyle",0).coerceIn(0,4)
         val savedAiDepth=prefs.getFloat("aiDepth",1.0f).coerceIn(.25f,2.5f)
         val savedFitOutlines=prefs.getBoolean("fitOutlines",true)
         val savedAutoCrop=prefs.getBoolean("autoCrop",false)
@@ -213,6 +213,26 @@ internal fun ProjectionScreen() {
     var controlPanel by remember { mutableStateOf<Entity?>(null) }
     var controlPose by remember { mutableStateOf<TransformComponent?>(null) }
     var captionPose by remember { mutableStateOf<TransformComponent?>(null) }
+    var captionPanel by remember { mutableStateOf<Entity?>(null) }
+    val captionOverlay=remember { CaptionOverlay() }
+    // Flat-like screens burn subtitles into the picture; VR180/360/fisheye keep the spatial caption panel.
+    fun burnsCaptions(p:Projection)=p!=Projection.HALF && p!=Projection.FULL && p!=Projection.FISH
+    val burnCaptions=burnsCaptions(view.projection)
+    val captionSnap by remember {
+        derivedStateOf {
+            val eng=Store.playbackEngine
+            val tracks=eng.mediaTracks
+            val caps=eng.captions
+            val bitmaps=if(tracks.embedded) tracks.cues.mapNotNull { it.bitmap } else emptyList()
+            val text=when {
+                bitmaps.isNotEmpty() -> ""
+                tracks.embedded -> tracks.cues.mapNotNull { it.text?.toString() }.distinct().joinToString("\n")
+                caps.mode==com.pico.mydouyin.spatial.player.CaptionMode.OFF -> eng.smbCaptions.line
+                else -> listOf(caps.line,caps.status).filter { it.isNotEmpty() }.joinToString("\n")
+            }
+            CaptionSnapshot(text,bitmaps,caps.sizeIndex,caps.backgroundIndex,caps.positionIndex)
+        }
+    }
     var hudVisible by remember { mutableStateOf(true) }
     var immersivePose by remember(view.projection) { mutableStateOf(ImmersivePose()) }
     fun entityPose(entity:Entity)=entity.components[TransformComponent::class.java]
@@ -285,12 +305,69 @@ internal fun ProjectionScreen() {
     LaunchedEffect(initialized,frame,placement,immersivePose,engine.captions.positionIndex,hudVisible) {
         applyStageTransform(placement,immersivePose)
     }
-    val exit:()->Unit={ scope.launch { nav.closeStage() }; Unit }
+    LaunchedEffect(captionPanel,burnCaptions) {
+        captionPanel?.enabled=!burnCaptions
+        if(!burnCaptions) captionOverlay.hide()
+    }
+    // Windows minimized while the stage is open. They can only be restored while a stage is still
+    // alive (restoreWindowContainer throws "There is no stage open" once the stage is closed), so
+    // exit() must put them back BEFORE closeStage() runs - otherwise the player window stays hidden
+    // and the video keeps playing in the background with nothing on screen.
+    val hidden=remember { mutableListOf<Pair<String,String?>>() }
+    val exiting=remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    fun restoreHiddenWindows() {
+        if(hidden.isEmpty()) return
+        val items=hidden.toList()
+        hidden.clear()
+        items.forEach { (id,tag) ->
+            val ok=runCatching { nav.restoreWindowContainer(id,tag) }.getOrDefault(false)
+            android.util.Log.i("Projection","Restore window $id/$tag -> $ok")
+        }
+    }
+    // Exiting the immersive stage ends the session: playback is stopped and the player window is
+    // dismissed, returning to the library window instead of resuming the video in a 2D window.
+    // Minimized windows can only be restored/closed while the stage is still alive (the SDK throws
+    // "There is no stage open" after closeStage()), so everything happens before closeStage() runs.
+    val exit:()->Unit={
+        if(exiting.compareAndSet(false,true)) {
+            engine.sourceProbe.entryHandled=true
+            val dismissed=hidden.filter { it.first!=Store.DISCOVERY_WINDOW_ID }
+            hidden.clear()
+            Store.stopPlayback()
+            Store.launchApp {
+                // The library window comes back; player / drawer windows are restored then closed
+                // (closing works after restore) so they never reappear with a dead session.
+                val discoveryOk=runCatching { nav.restoreWindowContainer(Store.DISCOVERY_WINDOW_ID,null) }.getOrDefault(false)
+                android.util.Log.i("Projection","Restore window ${Store.DISCOVERY_WINDOW_ID}/null -> $discoveryOk")
+                dismissed.forEach { (id,tag) ->
+                    val restored=runCatching { nav.restoreWindowContainer(id,tag) }.getOrDefault(false)
+                    android.util.Log.i("Projection","Restore window $id/$tag -> $restored")
+                }
+                delay(80L)
+                dismissed.forEach { (id,tag) ->
+                    val closed=runCatching { nav.closeWindowContainer(id,tag); true }.getOrDefault(false)
+                    android.util.Log.i("Projection","Close window $id/$tag -> $closed")
+                }
+                delay(40L)
+                nav.closeStage()
+                exiting.set(false)
+                android.util.Log.i("Projection","Stage closed")
+            }
+        }
+    }
+    val stageLifecycle=androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(stageLifecycle) {
+        val observer=androidx.lifecycle.LifecycleEventObserver { _, event ->
+            // Leaving the app entirely while the stage is up must not keep audio running.
+            if(event==androidx.lifecycle.Lifecycle.Event.ON_STOP && !exiting.get()) engine.pause()
+        }
+        stageLifecycle.lifecycle.addObserver(observer)
+        onDispose { stageLifecycle.lifecycle.removeObserver(observer) }
+    }
     DisposableEffect(Unit) {
         ProjectionStage.currentPanels=sides
         ProjectionStage.requestExit=exit
         ProjectionStage.active=true
-        val hidden=mutableListOf<Pair<String,String?>>()
         fun hide(id:String,tag:String?) {
             if(runCatching { nav.minimizeWindowContainer(id,tag) }.getOrDefault(false)) hidden.add(id to tag)
         }
@@ -300,11 +377,14 @@ internal fun ProjectionScreen() {
         onDispose {
             engine.attachProjection(null)
             displayed.clear()
-            hidden.forEach { (id,tag) -> runCatching { nav.restoreWindowContainer(id,tag) } }
+            // Best-effort for a stage torn down without exit() (system close, activity destroy).
+            restoreHiddenWindows()
+            engine.sourceProbe.entryHandled=true
             ProjectionStage.currentPanels=null
             ProjectionStage.requestExit=null
             ProjectionStage.active=false
             root.destroy()
+            captionOverlay.release()
 
         }
     }
@@ -338,8 +418,11 @@ internal fun ProjectionScreen() {
                 rig.addChild(panel)
                 val transform=panel.components[TransformComponent::class.java] ?: TransformComponent().also { panel.components.set(it) }
                 captionPose=transform
+                captionPanel=panel
+                panel.enabled=!burnsCaptions(view.projection)
                 transform.scaleVector=Vector3(2.3f,2.3f,1f)
             }
+            video.addChild(captionOverlay.entity)
             initialized=true
         },
         attachments={
@@ -411,7 +494,7 @@ internal fun ProjectionScreen() {
         }
     }
     val geometry=if(frame!=null) view.copy(eyes=EyeCorrection(),yaw=0,zoom=100) else view.copy(eyes=EyeCorrection())
-    LaunchedEffect(geometry,aspect,frame) {
+    LaunchedEffect(geometry,aspect,frame,burnCaptions) {
         try {
             val mesh=projectionMesh(geometry,aspect,frame)
             val component=video.components[VideoComponent::class.java]
@@ -424,6 +507,16 @@ internal fun ProjectionScreen() {
             android.util.Log.e("Projection","Mesh failed",e)
             exit()
         }
+        if(burnCaptions) runCatching { captionOverlay.setMesh(geometry,aspect,frame) }
+            .onFailure { android.util.Log.w("Projection","Caption overlay mesh failed",it) }
+    }
+    LaunchedEffect(burnCaptions,aspect,captionSnap) {
+        if(!burnCaptions) {
+            captionOverlay.hide()
+            return@LaunchedEffect
+        }
+        runCatching { captionOverlay.show(captionSnap,aspect) }
+            .onFailure { android.util.Log.w("Projection","Caption overlay texture failed",it) }
     }
     DisposableEffect(packedMode,width,height,frame,route,displayMode) {
         val material=VideoMaterial(if(frame!=null) BlendingMode.TRANSPARENT else BlendingMode.OPAQUE,displayMode,MaterialCullingMode.NONE)
@@ -603,7 +696,7 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                     }
                     Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
                         Text("风格",color=GlassInk)
-                        listOf("扩散" to 0,"极光" to 1,"聚焦" to 2,"霓虹" to 3).forEach { (label,style) ->
+                        listOf("扩散" to 0,"极光" to 1,"聚焦" to 2,"霓虹" to 3,"拾色" to 4).forEach { (label,style) ->
                             SourceChoice(label,v.eyes.glowStyle==style) { set(v.copy(eyes=v.eyes.copy(glowStyle=style))) }
                         }
                     }

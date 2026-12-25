@@ -1,4 +1,6 @@
 #include <jni.h>
+#include <stdio.h>
+#include <string.h>
 #include <time.h>
 #include "quickjs.h"
 
@@ -10,6 +12,29 @@ static jbyteArray bytes(JNIEnv *e,const char *p,size_t n) {
     jbyteArray a=(*e)->NewByteArray(e,n);
     if(a) (*e)->SetByteArrayRegion(e,a,0,n,(const jbyte*)p);
     return a;
+}
+/* Copies the pending Java exception's message so scripts see why a bridge call failed
+   (network error, request budget, DOM budget, ...) instead of a generic "Network failure". */
+static void takeMessage(JNIEnv *e,char *out,size_t cap) {
+    jthrowable ex=(*e)->ExceptionOccurred(e);
+    (*e)->ExceptionClear(e);
+    if(!ex) return;
+    jclass ec=(*e)->GetObjectClass(e,ex);
+    if(ec){
+        jmethodID gm=(*e)->GetMethodID(e,ec,"getMessage","()Ljava/lang/String;");
+        if((*e)->ExceptionCheck(e)) (*e)->ExceptionClear(e);
+        if(gm){
+            jstring js=(jstring)(*e)->CallObjectMethod(e,ex,gm);
+            if((*e)->ExceptionCheck(e)) (*e)->ExceptionClear(e);
+            if(js){
+                const char *m=(*e)->GetStringUTFChars(e,js,NULL);
+                if(m){ snprintf(out,cap,"%.199s",m); (*e)->ReleaseStringUTFChars(e,js,m); }
+                (*e)->DeleteLocalRef(e,js);
+            }
+        }
+        (*e)->DeleteLocalRef(e,ec);
+    }
+    (*e)->DeleteLocalRef(e,ex);
 }
 static JSValue fetch(JSContext *c, JSValueConst self,int argc,JSValueConst *argv) {
     State *s=JS_GetContextOpaque(c);
@@ -23,7 +48,11 @@ static JSValue fetch(JSContext *c, JSValueConst self,int argc,JSValueConst *argv
     if(!req) return JS_ThrowTypeError(c,"Request too large");
     jbyteArray res=(*e)->CallObjectMethod(e,s->host,s->fetch,req);
     (*e)->DeleteLocalRef(e,req);
-    if((*e)->ExceptionCheck(e)){ (*e)->ExceptionClear(e); return JS_ThrowTypeError(c,"Network failure"); }
+    if((*e)->ExceptionCheck(e)){
+        char msg[240]; msg[0]=0;
+        takeMessage(e,msg,sizeof msg);
+        return JS_ThrowTypeError(c,"%s",msg[0]?msg:"Network failure");
+    }
     if(!res) return JS_ThrowTypeError(c,"Invalid reply");
     jbyte *data=(*e)->GetByteArrayElements(e,res,NULL);
     if(!data) return JS_EXCEPTION;
@@ -43,12 +72,16 @@ static JSValue eval(JNIEnv *e, JSContext *c,jbyteArray a,const char *name){
     return v;
 }
 JNIEXPORT jbyteArray JNICALL Java_com_pico_mydouyin_spatial_ui_HppJs_run(
-    JNIEnv *e,jobject host,jbyteArray code,jbyteArray runner,jboolean network){
-    State s={e,host,(*e)->GetMethodID(e,(*e)->GetObjectClass(e,host),"fetch","([B)[B"),now()+(network?18:3),network?8192:0};
+    JNIEnv *e,jobject host,jbyteArray code,jbyteArray runner,jboolean network,jint timeoutSec){
+    int limit=network ? (timeoutSec>0 ? timeoutSec : 60) : 3;
+    /* Every bridge operation (HTTP, DOM, codec) costs one token. The old 8192 budget was really an
+       HTTP-count limit and broke plugins that hash in a loop for a site's proof-of-work challenge;
+       HTTP requests are now bounded in HppHost (64 per call) and this is only an infinite-loop net. */
+    State s={e,host,(*e)->GetMethodID(e,(*e)->GetObjectClass(e,host),"fetch","([B)[B"),now()+limit,network?2000000:256};
     if(!s.fetch) return NULL;
     JSRuntime *rt=JS_NewRuntime();
     if(!rt) return NULL;
-    JS_SetMemoryLimit(rt,48*1024*1024);
+    JS_SetMemoryLimit(rt,64*1024*1024);
     JS_SetMaxStackSize(rt,384*1024);
     JS_SetInterruptHandler(rt,expired,&s);
     JSContext *c=JS_NewContext(rt),*job=NULL;
@@ -79,6 +112,11 @@ JNIEXPORT jbyteArray JNICALL Java_com_pico_mydouyin_spatial_ui_HppJs_run(
         }
     }
 done:
+    if(!result){
+        /* Say why nothing came back: script budget hit, or script ended without finishing. */
+        const char *err=expired(rt,&s)?"{\"error\":\"timeout\"}":"{\"error\":\"failed\"}";
+        result=bytes(e,err,strlen(err));
+    }
     JS_FreeValue(c,g);
     JS_FreeContext(c);
     JS_FreeRuntime(rt);

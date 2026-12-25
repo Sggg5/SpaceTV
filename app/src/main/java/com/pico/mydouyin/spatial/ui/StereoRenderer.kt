@@ -223,6 +223,7 @@ internal class StereoRenderer(
             glVertexAttribPointer(mainPos, 2, GL_FLOAT, false, 0, vertices)
             glUniform2f(glGetUniformLocation(program, "screenHalf"), cinema.x, cinema.y)
             glUniform1f(glGetUniformLocation(program, "glow"), correction.glow)
+            glUniform1i(glGetUniformLocation(program, "glowStyle"), correction.glowStyle)
             glUniform1f(glGetUniformLocation(program, "videoScale"), (cinema.height + VIDEO_GUARD).toFloat() / cinema.height)
             glUniform1i(glGetUniformLocation(program, "lightPacking"), packedMode)
             repeat(eyes) { eye ->
@@ -475,7 +476,35 @@ internal class StereoRenderer(
                 corner=(abs(q)-1.)*screenHalf+radius;
                 return length(max(corner,vec2(0.)))+min(max(corner.x,corner.y),0.)-radius;
             }
+            // 拾色模式: sample the real pigments hugging the screen's four edges and let each side's
+            // colour spill outward, diffusing into a soft wash as it travels further from the frame.
+            vec4 pickSurround(vec2 q){
+                // Nearest point on the screen rectangle (screen spans [-1,1] in q units).
+                vec2 s=clamp(q,vec2(-1.),vec2(1.));
+                // Tight pick right at the rim, kept just inside the frame border.
+                vec2 rimUv=.5+.5*s*.94;
+                vec3 rim=sampleBlur2D(rimUv,.052);
+                // A wider swath of the same side blends the colours of neighbouring edges together.
+                vec3 swath=sampleBlur2D(mix(vec2(.5),rimUv,.72),.17);
+                // Further out the local pick dissolves into that diffused colour wash.
+                float outDist=length(max(abs(q)-vec2(1.),vec2(0.)));
+                vec3 light=mix(rim,swath,smoothstep(.05,1.30,outDist));
+                float r=length(q*vec2(.66,.72));
+                // Near the back wall everything settles into the frame's average colour.
+                vec3 amb=sampleBlur2D(vec2(.5),.24);
+                light=mix(light,amb,smoothstep(1.60,3.70,r));
+                float luma=dot(light,vec3(.2126,.7152,.0722));
+                light=max(vec3(0.),mix(vec3(luma),light,1.42));
+                float falloff=exp(-.28*r);
+                light*=min(glow,1.15)*mix(.10,1.42,falloff);
+                float lumaPeak=max(light.r,max(light.g,light.b));
+                float lightAlpha=smoothstep(.01,.16,lumaPeak);
+                float distAlpha=exp(-.40*r)*(1.-smoothstep(1.55,3.45,r));
+                float alpha=distAlpha*min(glow/.85,1.)*lightAlpha;
+                return vec4(clamp(light,0.,1.)*alpha,alpha);
+            }
             vec4 surround(vec2 q){
+                if(glowStyle==4) return pickSurround(q);
                 // Use a pure smooth elliptical Gaussian radius (NO cinemaSd flat plateau or
                 // rectangular ridge!), so there is ZERO glowing rectangle sticking out behind the screen.
                 vec2 p=q*screenHalf;

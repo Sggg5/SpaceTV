@@ -68,11 +68,7 @@ internal fun SmbWorkbench(refresh:Int,addFolder:(String)->Unit,onPlay:(MediaCard
                 }
             } catch(e:CancellationException) { throw e }
             catch(e:Exception) {
-                error=when {
-                    e is org.codelibs.jcifs.smb.impl.SmbAuthException -> "登录失败，请检查 NAS 用户名、密码和共享权限"
-                    target.isEmpty() -> "无法列出共享，请直接输入 IP/共享名"
-                    else -> "无法打开目录，请检查网络、共享路径、权限及 SMB2/3 设置"
-                }
+                error = SmbLocation.diagnoseError(e, target)
             } finally { busy=false }
         }
     }
@@ -80,7 +76,8 @@ internal fun SmbWorkbench(refresh:Int,addFolder:(String)->Unit,onPlay:(MediaCard
         if(busy) return
         scanning=false
         val host=SmbLocation(place.server+"/"+place.path.first())
-        address=place.server
+        address=if(place.path.first().isEmpty()) place.server else place.server+"/"+place.path.first()
+        if(username.isBlank()) username=SmbLocation.usernameOf(host.host)
         browse(host,place.path.last(),place.file)
     }
     LaunchedEffect(Unit) { places.last()?.let { open(it) } }
@@ -93,26 +90,31 @@ internal fun SmbWorkbench(refresh:Int,addFolder:(String)->Unit,onPlay:(MediaCard
         if(host==null) {
             Text("局域网共享  ·  SMB 2 / 3",color=GlassInk)
             TextField(value=address,onValueChange={address=it},singleLine=true,
-                placeholder={Text("地址，例如 192.168.1.10/电影",color=GlassSecondary)})
+                placeholder={Text("地址，例如 192.168.1.10/电影（或 smb://账号:密码@IP/共享名）",color=GlassSecondary)})
             TextField(value=username,onValueChange={username=it},singleLine=true,
-                placeholder={Text("NAS 用户名（访客连接留空；域账号可用 域\\用户名）",color=GlassSecondary)})
-            Text("NAS 密码（仅本次运行保留）",color=GlassSecondary)
-            BasicTextField(password,{password=it},Modifier.fillMaxWidth().background(GlassButton,RoundedCornerShape(16.dp)).padding(16.dp),
-                textStyle=TextStyle(color=GlassInk,fontSize=20.sp),singleLine=true,
-                keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),visualTransformation=PasswordVisualTransformation())
+                placeholder={Text("用户名（访客留空；Windows/NAS 填账号，域账号用 域\\用户名）",color=GlassSecondary)})
+            Box(Modifier.fillMaxWidth().background(GlassButton,RoundedCornerShape(16.dp)).padding(16.dp)) {
+                if(password.isEmpty()) Text("密码（仅本次运行保留，访客连接可留空）",color=GlassSecondary)
+                BasicTextField(password,{password=it},Modifier.fillMaxWidth(),
+                    textStyle=TextStyle(color=GlassInk,fontSize=20.sp),singleLine=true,
+                    keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),visualTransformation=PasswordVisualTransformation())
+            }
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 SourceChoice(if(scanning) "停止扫描" else "扫描局域网",true) { scanning=!scanning }
-                SourceChoice(if(username.isBlank()) "访客连接" else "账号连接") {
+                SourceChoice(if(username.isBlank()) "连接" else "账号连接") {
                     if(!busy) try {
                         val location=SmbLocation(address)
-                        SmbLocation.setAccount(location.host,username,password)
+                        if(username.isNotBlank() || !location.hasEmbeddedCredentials) {
+                            SmbLocation.setAccount(location.host,username,password)
+                        }
                         scanning=false
                         browse(location,location.root)
-                    } catch(e:IllegalArgumentException) { error="请输入 IP 或主机名，可附加端口和共享路径" }
+                    } catch(e:IllegalArgumentException) { error="请输入 IP 或主机名，可附加端口和共享路径（如 192.168.1.10/电影）" }
                 }
             }
-            if(scanning) Text("正在查找局域网共享…",color=GlassSecondary)
-            else if(scanned && devices.isEmpty()) Text("未发现设备仍可连接，请输入 NAS 的 IP/共享名",color=GlassSecondary)
+            if(scanning) Text("正在查找局域网 SMB 共享…（Windows 电脑请直接输入 IP/共享名）",color=GlassSecondary)
+            else if(scanned && devices.isEmpty()) Text("未扫描到设备：Windows 默认不广播 mDNS，请直接输入 IP/共享名（如 192.168.1.10/电影）并填写账号密码。",color=GlassSecondary)
+            else Text("提示：Windows 共享通常需要填写「IP/共享名」和电脑账号密码，仅填 IP 可能被系统拒绝列出共享。",color=GlassSecondary)
             if(error.isNotEmpty() || busy) Text(if(busy) "正在读取…" else error,color=GlassInk)
             LazyVerticalGrid(columns=GridCells.Adaptive(205.dp), modifier=Modifier.weight(1f).fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(12.dp), verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 items(devices.entries.toList()) { device ->

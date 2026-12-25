@@ -28,6 +28,15 @@ class LaunchActivity : SpatialLaunchActivity() {
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),4201)
             return true
         }
+        fun chooseLocalVideo():Boolean {
+            val activity=current?.get() ?: return false
+            val intent=Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("video/*")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            activity.startActivityForResult(intent,4203)
+            return true
+        }
     }
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,6 +56,9 @@ class LaunchActivity : SpatialLaunchActivity() {
         if(requestCode==4201 && resultCode==RESULT_OK) data?.data?.let { uri ->
             runCatching { contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             LibraryPicker.result.value=uri.toString()
+        } else if(requestCode==4203 && resultCode==RESULT_OK) data?.data?.let { uri ->
+            runCatching { contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            LibraryPicker.videoResult.value=uri
         }
     }
     private var lastBackMs = 0L

@@ -14,6 +14,9 @@ import dev.margbug.mydouyin.tv.core.MediaCard
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
+// The shelf row is a background preview: 20 s per source there, 60 s when a source is opened explicitly.
+private const val RECOMMEND_TIMEOUT_SEC=20
+
 @Composable
 internal fun SourceChoice(label:String,active:Boolean=false,click:()->Unit) {
     Button(modifier=Modifier.cinemaKey(active),onClick=click,size=ButtonDefaults.Small,colors=ButtonDefaults.buttonColors(
@@ -92,8 +95,10 @@ internal fun HppWorkbench(refresh:Int,onPlay:(MediaCard,List<MediaCard>)->Unit) 
             coroutineScope {
                 for(src in sources) launch {
                     val videos=try {
+                        // The shelf row is a background preview: keep each source short so one slow site
+                        // cannot hold the whole row for a minute. Opening the source tab keeps the full budget.
                         withContext(io) {
-                            repo.browse(src,"",null).first.distinctBy { it.id }
+                            repo.browse(src,"",null,RECOMMEND_TIMEOUT_SEC).first.distinctBy { it.id }
                         }
                     } catch(e:CancellationException) { throw e }
                     catch(_:Exception) { emptyList() }
@@ -160,7 +165,7 @@ internal fun HppWorkbench(refresh:Int,onPlay:(MediaCard,List<MediaCard>)->Unit) 
         finally { if(isActive) checking=false }
     }
     LaunchedEffect(Unit) {
-        saved=withContext(Dispatchers.IO){ if(subscription.exists()) subscription.readText().trim() else "" }
+        saved=withContext(Dispatchers.IO){ hppSubscription(if(subscription.exists()) subscription.readText() else null) }
         installed=withContext(Dispatchers.IO){repo.list()}
         ready=true
     }
@@ -186,6 +191,13 @@ internal fun HppWorkbench(refresh:Int,onPlay:(MediaCard,List<MediaCard>)->Unit) 
         if(manage) {
             LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 item { Text("HGhub · HPP 1 视频源   仅导入可信插件，启用后可访问公网。",color=GlassInk) }
+                item {
+                    SourceChoice("查看内置 HGhub 插件清单") {
+                        input=BUILTIN_HPP_MANIFEST
+                        if(saved==BUILTIN_HPP_MANIFEST && manifest.isNotEmpty()) pending=HppPreview(links=manifest)
+                        else inspect(BUILTIN_HPP_MANIFEST)
+                    }
+                }
                 if(saved.isBlank()) item {
                     Text("填写 HTTPS 清单地址，预览后保存为订阅。每次进入 HGhub 时自动检查更新。",color=GlassSecondary)
                 } else item {
@@ -221,7 +233,7 @@ internal fun HppWorkbench(refresh:Int,onPlay:(MediaCard,List<MediaCard>)->Unit) 
                             if(manifest.isNotEmpty()) pending=HppPreview(links=manifest) else checkNumber++
                         }
                         SourceChoice("取消订阅") { task {
-                            withContext(Dispatchers.IO) { check(subscription.delete() || !subscription.exists()) }
+                            withContext(Dispatchers.IO) { subscription.writeText("") }
                             saved=""; pending=HppPreview(); notice="已取消订阅，保留已安装源"
                         } }
                     }

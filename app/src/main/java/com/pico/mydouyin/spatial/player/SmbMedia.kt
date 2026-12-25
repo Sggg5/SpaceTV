@@ -10,13 +10,23 @@ import java.io.*
 import java.util.*
 
 internal class SmbLocation(address:String) {
-    private val raw = address.trim().replace('\\','/').removePrefix("smb://").trim('/')
-    val host = raw.substringBefore('/')
-    val root = raw.substringAfter('/',"").trim('/')
+    private val normalized = address.trim().replace('\\','/').removePrefix("smb://").trim('/')
+    private val authority = normalized.substringBefore('/')
+    private val embeddedAuth = if ('@' in authority) authority.substringBeforeLast('@') else null
+    val host = if ('@' in authority) authority.substringAfterLast('@') else authority
+    val root = normalized.substringAfter('/',"").trim('/')
+    val hasEmbeddedCredentials get() = embeddedAuth != null
     init {
         require(host.matches(Regex("[a-zA-Z0-9._-]+(:[0-9]{1,5})?")) &&
             host.substringAfter(':',"445").toInt() in 1..65535 &&
             (root.isEmpty() || root.split('/').all(::validName))) { "请输入服务器地址和共享名" }
+        if (embeddedAuth != null) {
+            val rawUser = embeddedAuth.substringBefore(':')
+            val rawPass = if (':' in embeddedAuth) embeddedAuth.substringAfter(':') else ""
+            val decodedUser = Uri.decode(rawUser).replace(';', '\\')
+            val decodedPass = Uri.decode(rawPass)
+            if (decodedUser.isNotBlank()) setAccount(host, decodedUser, decodedPass)
+        }
     }
     private fun validName(s:String) = s.isNotEmpty() && s != "." && s != ".." && s.none { it in "/\\?\u0000" }
     fun connect(): BaseContext = BaseContext(PropertyConfiguration(Properties().apply {
@@ -63,6 +73,21 @@ internal class SmbLocation(address:String) {
             val user=if('\\' in name) name.substringAfter('\\') else name
             require(user.isNotBlank()) { "请输入用户名" }
             accounts[host.lowercase()]=Account(domain,user,password)
+        }
+        fun usernameOf(host:String):String = accounts[host.lowercase()]?.let {
+            if (it.domain.isNotEmpty()) "${it.domain}\\${it.user}" else it.user
+        }.orEmpty()
+        fun diagnoseError(e:Throwable,target:String):String {
+            val chain=generateSequence(e) { it.cause }.toList()
+            val auth=chain.firstOrNull { it is SmbAuthException }
+            if (auth != null) return "登录失败：请检查用户名、密码和该共享的访问权限"
+            val net=chain.firstOrNull {
+                it is java.net.ConnectException || it is java.net.SocketTimeoutException ||
+                it is java.net.UnknownHostException || it is java.net.NoRouteToHostException
+            }
+            if (net != null) return "无法连接到该 IP（请确认与头显同一局域网、已开启 SMB 文件共享且 445 端口未被防火墙拦截）"
+            if (target.isEmpty()) return "无法列出共享目录（Windows 默认禁止匿名列举共享，请直接输入 IP/共享名，例如 192.168.1.10/电影）"
+            return "无法打开目录，请检查共享名、账号权限及 SMB 2/3 设置（${e.message?.take(60) ?: e.javaClass.simpleName}）"
         }
         val extensions="mp4 m4v mov mkv webm ts m2ts mts mpg mpeg flv 3gp avi".split(' ').toSet()
         val imageExtensions=setOf("jpg","jpeg","png","webp")
