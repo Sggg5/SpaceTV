@@ -279,8 +279,12 @@ private fun DiscoveryHeader(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SourceChoice(if (SpatialAppStore.nightMode) "夜间 · 开" else "夜间模式", SpatialAppStore.nightMode) {
-                SpatialAppStore.toggleNightMode()
+            IconButton(onClick = { SpatialAppStore.toggleNightMode() }, size = IconButtonDefaults.Small) {
+                Icon(
+                    painter = painterResource(if (SpatialAppStore.nightMode) R.drawable.ic_ctrl_sun else R.drawable.ic_ctrl_moon),
+                    contentDescription = if (SpatialAppStore.nightMode) "切到日间模式" else "切到夜间模式",
+                    tint = GlassInk,
+                )
             }
             IconButton(onClick = { SpatialAppStore.selectPrimaryTab(PrimaryTab.SEARCH) }, size = IconButtonDefaults.Small) {
                 Icon(

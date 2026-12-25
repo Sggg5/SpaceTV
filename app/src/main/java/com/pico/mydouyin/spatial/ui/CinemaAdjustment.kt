@@ -181,6 +181,11 @@ internal fun CinemaShortcut(
             lastNanos=now
             val nowMs=SystemClock.elapsedRealtime()
             val sample=input.get()
+            if(locked) {
+                if(active) { active=false; prevAngles=null; clickHeld=false }
+                holdStartMs=0L
+                continue
+            }
             if(sample==null || nowMs-sample.time>200) {
                 if(active) {
                     val committed=CinemaPlacement(
@@ -341,6 +346,11 @@ internal fun ImmersiveShortcut(
             lastNanos=now
             val nowMs=SystemClock.elapsedRealtime()
             val sample=input.get()
+            if(locked) {
+                if(active) { active=false; prevAngles=null; clickHeld=false }
+                holdStartMs=0L
+                continue
+            }
             if(sample==null || nowMs-sample.time>200) {
                 if(active) {
                     update(tgt.bounded(is360))
@@ -379,7 +389,6 @@ internal fun ImmersiveShortcut(
                 } else clickHeld=false
                 continue
             }
-            if(locked && !sample.grip && !stickActive) continue
             if(!active) {
                 if(holdStartMs==0L) holdStartMs=nowMs
                 if(!stickActive && nowMs-holdStartMs<TRIGGER_HOLD_MS) continue

@@ -386,6 +386,14 @@ internal fun ProjectionScreen() {
         ProjectionStage.currentPanels=sides
         ProjectionStage.requestExit=exit
         ProjectionStage.active=true
+        val bProvider=runCatching { ControllerTrackingProvider() }.getOrNull()
+        val bArmed=java.util.concurrent.atomic.AtomicBoolean(false)
+        val bListener=ControllerTrackingProvider.ControllerActionListener { a ->
+            val bDown=a.right.bButtonPressed
+            if(!bDown) bArmed.set(true)
+            else if(bArmed.compareAndSet(true,false)) scope.launch { exit() }
+        }
+        runCatching { bProvider?.addControllerActionListener(bListener);bProvider?.start() }
         fun hide(id:String,tag:String?) {
             if(runCatching { nav.minimizeWindowContainer(id,tag) }.getOrDefault(false)) hidden.add(id to tag)
         }
@@ -401,6 +409,7 @@ internal fun ProjectionScreen() {
             ProjectionStage.currentPanels=null
             ProjectionStage.requestExit=null
             ProjectionStage.active=false
+            runCatching { bProvider?.removeControllerActionListener(bListener);bProvider?.stop() }
             root.destroy()
             captionOverlay.release()
 
@@ -626,40 +635,6 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
     var drag by remember { mutableStateOf<Float?>(null) }
     var pressed by remember { mutableStateOf(false) }
     val duration=engine.durationMs
-    val voiceScope=rememberCoroutineScope()
-    val voiceCtx=LocalContext.current.applicationContext
-    val voice=remember(voiceCtx) {
-        com.pico.mydouyin.spatial.player.VoiceControl(
-            context=voiceCtx,
-            scope=voiceScope,
-            onStatus={ msg -> Store.showToast(msg) },
-            onCommand={ cmd, text ->
-                when(cmd) {
-                    is com.pico.mydouyin.spatial.player.VoiceCommand.Play -> { if(!engine.isPlaying) engine.togglePlayPause(); Store.showToast("已执行：播放") }
-                    is com.pico.mydouyin.spatial.player.VoiceCommand.Pause -> { if(engine.isPlaying) engine.togglePlayPause(); Store.showToast("已执行：暂停") }
-                    is com.pico.mydouyin.spatial.player.VoiceCommand.TogglePlayPause -> { engine.togglePlayPause(); Store.showToast("已切换播放") }
-                    is com.pico.mydouyin.spatial.player.VoiceCommand.SeekBy -> {
-                        if(engine.durationMs>0) engine.seekTo((engine.positionMs+cmd.deltaMs).coerceIn(0L,engine.durationMs))
-                        Store.showToast("已执行：$text")
-                    }
-                    is com.pico.mydouyin.spatial.player.VoiceCommand.Next -> { Store.playNextInQueue(); Store.showToast("已执行：下一条") }
-                    is com.pico.mydouyin.spatial.player.VoiceCommand.Previous -> { Store.playPrevInQueue(); Store.showToast("已执行：上一条") }
-                    is com.pico.mydouyin.spatial.player.VoiceCommand.Set3D -> { choose3D(Packing.MONO,cmd.enabled); Store.showToast(if(cmd.enabled) "已开启 3D" else "已关闭 3D") }
-                    is com.pico.mydouyin.spatial.player.VoiceCommand.SetPassthrough -> {
-                        set(v.copy(eyes=v.eyes.copy(alphaMode=if(cmd.enabled) 3 else 0)))
-                        Store.showToast(if(cmd.enabled) "已开启 AI 透视" else "已关闭透视")
-                    }
-                    is com.pico.mydouyin.spatial.player.VoiceCommand.ScaleScreen -> {
-                        place(placement.copy(zoom=(placement.zoom+cmd.deltaPct).coerceIn(50,350)))
-                        Store.showToast("已调整屏幕尺寸")
-                    }
-                    is com.pico.mydouyin.spatial.player.VoiceCommand.Recenter -> { center(); Store.showToast("已重置视角") }
-                    is com.pico.mydouyin.spatial.player.VoiceCommand.Exit -> exit()
-                }
-            }
-        )
-    }
-    DisposableEffect(voice) { onDispose { voice.release() } }
     LaunchedEffect(visible,engine.isPlaying,pressed,drag!=null,menu) {
         if(visible && menu.isEmpty() && engine.isPlaying && !pressed && drag==null) {
             delay(4000L)
@@ -815,12 +790,6 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                 if(engine.durationMs>0) SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_forward10,"快进10秒") { engine.seekTo((engine.positionMs+10000).coerceAtMost(engine.durationMs)) }
                 Spacer(Modifier.width(1.dp).height(24.dp).background(GlassInk.copy(alpha=.18f)))
                 SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_subtitles,"字幕",menu=="captions") { menu=if(menu=="captions") "" else "captions" }
-                SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_mic,"语音",voice.listening) {
-                    voice.toggle {
-                        runCatching { check(com.pico.mydouyin.spatial.platform.LaunchActivity.requestRecordAudio()) }
-                            .onFailure { Store.showToast("无法请求麦克风权限") }
-                    }
-                }
                 if(Store.playQueue.size>1) {
                     SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_playlist,"播放列表",menu=="playlist") { menu=if(menu=="playlist") "" else "playlist" }
                 }
