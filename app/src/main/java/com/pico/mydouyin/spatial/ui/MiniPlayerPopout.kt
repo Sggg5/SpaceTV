@@ -179,14 +179,14 @@ internal fun MiniPlayerWindowScreen(slotId: String) {
 
     Column(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Video frame — controls sit cleanly OUTSIDE below so the picture is never covered.
+        // Video frame locked to exact video aspect ratio — controls sit cleanly OUTSIDE below.
         Box(
             modifier = Modifier
-                .weight(1f)
                 .fillMaxWidth()
+                .aspectRatio(payload.aspectRatio.coerceIn(0.56f, 2.4f))
                 .clip(RoundedCornerShape(20.dp))
                 .background(Color.Black),
         ) {
@@ -227,7 +227,8 @@ internal fun MiniPlayerWindowScreen(slotId: String) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(126.dp),
+                .height(146.dp)
+                .wrapContentHeight(align = Alignment.Top, unbounded = true),
             contentAlignment = Alignment.TopCenter,
         ) {
             if (showHud) {

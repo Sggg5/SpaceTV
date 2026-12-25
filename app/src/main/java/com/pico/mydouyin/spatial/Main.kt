@@ -34,7 +34,7 @@ fun mainApp(scope: SpatialAppScope) = with(scope) {
     WindowContainer(
         id = SpatialAppStore.PLAYER_WINDOW_ID,
         form = Form.Planar,
-        defaultSize = WindowContainerSize(width = 1600.dp, height = 900.dp),
+        defaultSize = WindowContainerSize(width = 1600.dp, height = 1076.dp),
         resizeType = ContainerResizeType.ContentSize,
         defaultResizeRestriction = ContainerResizeRestriction.UniformResizable,
         worldScale = WorldScale.Fixed,
@@ -51,7 +51,7 @@ fun mainApp(scope: SpatialAppScope) = with(scope) {
         WindowContainer(
             id = slotId,
             form = Form.Planar,
-            defaultSize = WindowContainerSize(width = 960.dp, height = 540.dp),
+            defaultSize = WindowContainerSize(width = 960.dp, height = 696.dp),
             resizeType = ContainerResizeType.ContentSize,
             defaultResizeRestriction = ContainerResizeRestriction.UniformResizable,
             worldScale = WorldScale.Fixed,

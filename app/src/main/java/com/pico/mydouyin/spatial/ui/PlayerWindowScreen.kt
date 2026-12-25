@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -209,18 +210,22 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
         }
         val w = windowSize.width
         val h = windowSize.height
-        val range = WindowAspectSizing.scaleRange(w.value, h.value)
-        val bounds = if (!initialized) Modifier.windowConstraints(width = w, height = h)
+        val barGap = 14.dp
+        val extraH = 160.dp
+        val totalH = h + barGap + extraH
+        val videoAspect = (w.value / h.value).coerceIn(0.45f, 2.6f)
+        val range = WindowAspectSizing.scaleRange(w.value, totalH.value)
+        val bounds = if (!initialized) Modifier.windowConstraints(width = w, height = totalH)
         else Modifier.windowConstraints(
-            minWidth = w * range.start, minHeight = h * range.start,
-            maxWidth = w * range.endInclusive, maxHeight = h * range.endInclusive,
+            minWidth = w * range.start, minHeight = totalH * range.start,
+            maxWidth = w * range.endInclusive, maxHeight = totalH * range.endInclusive,
         )
         Column(
             bounds.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(barGap),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(20.dp))) {
+            Box(Modifier.fillMaxWidth().aspectRatio(videoAspect).clip(RoundedCornerShape(20.dp))) {
                 androidx.compose.runtime.key(route, nativeSize, windowSize, layout, useShader, colorSize) {
                 SpatialVideoSurface(
                     modifier = Modifier.fillMaxSize(),
@@ -344,20 +349,21 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                 }
             }
         }
-        // Always reserve the external bottom slot so showing/hiding controls never resizes or shifts the video.
+        // Always reserve the external bottom slot (in addition to exact video height) so
+        // showing/hiding controls never compresses, clips, or shifts the video frame.
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(118.dp)
+                .height(extraH)
                 .wrapContentHeight(align = Alignment.Top, unbounded = true),
             contentAlignment = Alignment.TopCenter,
         ) {
             if (visible) {
                 Box(
                     Modifier
-                        .widthIn(max = 1120.dp)
+                        .widthIn(max = 1480.dp)
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = 12.dp),
                 ) {
                     CinemaGlassTheme {
                         Column(
