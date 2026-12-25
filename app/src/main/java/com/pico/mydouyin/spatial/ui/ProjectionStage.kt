@@ -545,12 +545,12 @@ internal fun ProjectionScreen() {
         }
         val scale=minOf(1.0,8192.0/maxOf(width,height),kotlin.math.sqrt(33554432.0/width/height))
         val target=runCatching {
-            if(frame!=null) SurfaceRenderTexture(frame.width*cinemaEyes,frame.totalHeight)
-            else SurfaceRenderTexture((width*scale).toInt().coerceAtLeast(64),(height*scale).toInt().coerceAtLeast(64))
+            if(frame!=null) SurfaceRenderTexture(frame.width*cinemaEyes,frame.totalHeight,maxBufferCount=3)
+            else SurfaceRenderTexture((width*scale).toInt().coerceAtLeast(64),(height*scale).toInt().coerceAtLeast(64),maxBufferCount=3)
         }.getOrElse {
             android.util.Log.w("Projection","Native resolution unavailable, using smaller surface",it)
             val fallback=minOf(1f,4096f/maxOf(width,height))
-            SurfaceRenderTexture((width*fallback).toInt().coerceAtLeast(64),(height*fallback).toInt().coerceAtLeast(64))
+            SurfaceRenderTexture((width*fallback).toInt().coerceAtLeast(64),(height*fallback).toInt().coerceAtLeast(64),maxBufferCount=3)
         }
         target.toGlobal()
         material.bindSurfaceRenderTexture(target)
