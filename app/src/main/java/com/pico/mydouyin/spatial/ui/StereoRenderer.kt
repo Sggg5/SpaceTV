@@ -699,6 +699,10 @@ internal class StereoRenderer(
                     return;
                 }
                 if(mode==7){
+                    if(alphaMode!=0){
+                        gl_FragColor=vec4(0.);
+                        return;
+                    }
                     gl_FragColor=surround((uv-.5)*8./screenHalf);
                     return;
                 }
@@ -713,6 +717,15 @@ internal class StereoRenderer(
                     vec4 color=readEye(sp,origin,origin+extent);
                     color.rgb=applyEnhance(sp,origin,origin+extent,color.rgb);
                     color.rgb=displayRGB(color.rgb);
+                    if(alphaMode==3 && rvmReady==1){
+                        vec2 muv=clamp(vec2(local.x,1.-local.y),0.,1.);
+                        float m=texture2D(rvmMap,muv).r;
+                        float a=smoothstep(alphaEdge,alphaEdge+.16,m);
+                        bool guardRow=(uv.y*videoScale)>=1.;
+                        vec4 outC=cinemaEdge(q,color.rgb,guardRow);
+                        gl_FragColor=vec4(outC.rgb*a,outC.a*a);
+                        return;
+                    }
                     bool guardRow=(uv.y*videoScale)>=1.;
                     gl_FragColor=cinemaEdge(q,color.rgb,guardRow);
                     return;
@@ -735,6 +748,13 @@ internal class StereoRenderer(
                         color.rgb=displayRGB(color.rgb);
                         float m=lumaOf(texture2D(video,(transform*vec4(maskUV,0.,1.)).xy).rgb);
                         float a=smoothstep(alphaEdge,alphaEdge+.12,m);
+                        if(mode==8){
+                            vec2 q=movieUV*2.-1.;
+                            bool guardRow=(uv.y*videoScale)>=1.;
+                            vec4 outC=cinemaEdge(q,color.rgb,guardRow);
+                            gl_FragColor=vec4(outC.rgb*a,outC.a*a);
+                            return;
+                        }
                         gl_FragColor=vec4(color.rgb*a,a);
                         return;
                     }

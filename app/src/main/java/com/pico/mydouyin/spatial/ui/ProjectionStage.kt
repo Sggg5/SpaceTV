@@ -126,7 +126,11 @@ internal fun ProjectionScreen() {
         val savedAiDepth=prefs.getFloat("aiDepth",1.0f).coerceIn(.25f,2.5f)
         val savedFitOutlines=prefs.getBoolean("fitOutlines",true)
         val savedAutoCrop=prefs.getBoolean("autoCrop",false)
-        view=view.copy(eyes=view.eyes.copy(glow=savedGlow,glowStyle=savedGlowStyle,enhance=savedEnhance,interp=savedInterpMode!=0,interpMode=savedInterpMode,aiDepth=savedAiDepth,fitOutlines=savedFitOutlines,autoCrop=savedAutoCrop))
+        val savedPacking=if(view.projection==Projection.CINEMA) runCatching { Packing.valueOf(prefs.getString("cinemaPacking","").orEmpty()) }.getOrNull() else null
+        view=view.copy(
+            packing=if(!manualPacking && savedPacking!=null) savedPacking else view.packing,
+            eyes=view.eyes.copy(glow=savedGlow,glowStyle=savedGlowStyle,enhance=savedEnhance,interp=savedInterpMode!=0,interpMode=savedInterpMode,aiDepth=savedAiDepth,fitOutlines=savedFitOutlines,autoCrop=savedAutoCrop)
+        )
     }
     var placement by remember {
         mutableStateOf(CinemaPlacement(prefs.getInt("cinemaDistanceDm",75),prefs.getInt("cinemaSize",100)).bounded())
@@ -276,9 +280,9 @@ internal fun ProjectionScreen() {
                 else (if(hudVisible) -.13f else -.43f)/1.58f
         }
         captionPose?.apply {
-            val d=if(cinema) distance*.985f else 5.2f
+            val d=if(cinema) distance*.985f else 6.5f
             position=Vector3(0f,d*y,-d)
-            val scale=2.3f*d/1.58f
+            val scale=if(cinema) 2.3f*d/1.58f else 2.3f*3.6f/1.58f
             scaleVector=Vector3(scale,scale,1f)
         }
     }
@@ -297,8 +301,14 @@ internal fun ProjectionScreen() {
             view=view.copy(eyes=view.eyes.copy(horizontal=next))
             Store.showToast("瞳距偏移 $next")
         }
-    })
-    else ImmersiveShortcut(immersivePose,view.projection==Projection.FULL,{ immersivePose=it },{ applyStageTransform(placement,it) },{ centered++ })
+    },dragLocked=hudVisible)
+    else ImmersiveShortcut(immersivePose,view.projection==Projection.FULL,{ immersivePose=it },{ applyStageTransform(placement,it) },{ centered++ },{ step ->
+        val next=(view.eyes.horizontal+step).coerceIn(-40,40)
+        if(next!=view.eyes.horizontal) {
+            view=view.copy(eyes=view.eyes.copy(horizontal=next))
+            Store.showToast("瞳距偏移 $next")
+        }
+    },dragLocked=hudVisible)
     if(!hudVisible) DisposableEffect(Unit) {
         val provider=runCatching { ControllerTrackingProvider() }.getOrNull()
         val armed=java.util.concurrent.atomic.AtomicBoolean(false)
@@ -447,7 +457,7 @@ internal fun ProjectionScreen() {
                     ProjectionControls(sides,placement,::place,route,strength,{ packing,enable ->
                         manualPacking=true
                         sides.conversion=enable
-                        prefs.edit().putBoolean("convert3d",enable).apply()
+                        prefs.edit().putBoolean("convert3d",enable).putString("cinemaPacking",packing.name).apply()
                         view=view.copy(packing=packing,eyes=EyeCorrection(glow=view.eyes.glow,enhance=view.eyes.enhance,interp=view.eyes.interp,interpMode=view.eyes.interpMode))
                     },view,{
                         if(it.projection==Projection.CINEMA && it.eyes.glow!=view.eyes.glow && view.projection==Projection.CINEMA)

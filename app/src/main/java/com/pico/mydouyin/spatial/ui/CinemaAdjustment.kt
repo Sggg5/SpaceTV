@@ -132,13 +132,15 @@ internal fun CinemaShortcut(
     place:(CinemaPlacement)->Unit,
     onLive:(yaw:Float,pitch:Float,roll:Float,zoom:Float,dist:Float,sway:Float)->Unit,
     center:()->Unit,
-    onEyeShift:((Int)->Unit)?=null
+    onEyeShift:((Int)->Unit)?=null,
+    dragLocked:Boolean=false
 ) {
     val latest by rememberUpdatedState(p)
     val update by rememberUpdatedState(place)
     val live by rememberUpdatedState(onLive)
     val recenter by rememberUpdatedState(center)
     val eyeShift by rememberUpdatedState(onEyeShift)
+    val locked by rememberUpdatedState(dragLocked)
     val input=remember { AtomicReference<TriggerStick?>() }
     val provider=remember { runCatching { ControllerTrackingProvider() }.getOrNull() }
     DisposableEffect(provider) {
@@ -238,8 +240,8 @@ internal fun CinemaShortcut(
                     pose?.rotation?.let { controllerAngles(it) }
                 }.getOrNull()
             }
-            // 1) Grab-and-drag + wrist roll twist while holding the index trigger.
-            val nowAngles=if(sample.lTrig || sample.rTrig) runCatching {
+            // 1) Grab-and-drag + wrist roll twist while holding the index trigger (disabled while HUD is open so sliders never pull the screen).
+            val nowAngles=if(!locked && (sample.lTrig || sample.rTrig)) runCatching {
                 val data=provider?.latestData
                 val pose=if(dragRight) data?.right else data?.left
                 pose?.rotation?.let { controllerAngles(it) }
@@ -288,20 +290,26 @@ internal fun ImmersiveShortcut(
     full360:Boolean,
     onPose:(ImmersivePose)->Unit,
     onLive:(ImmersivePose)->Unit,
-    center:()->Unit
+    center:()->Unit,
+    onEyeShift:((Int)->Unit)?=null,
+    dragLocked:Boolean=false
 ) {
     val latest by rememberUpdatedState(pose)
     val update by rememberUpdatedState(onPose)
     val live by rememberUpdatedState(onLive)
     val recenter by rememberUpdatedState(center)
     val is360 by rememberUpdatedState(full360)
+    val eyeShift by rememberUpdatedState(onEyeShift)
+    val locked by rememberUpdatedState(dragLocked)
     val input=remember { AtomicReference<TriggerStick?>() }
     val provider=remember { runCatching { ControllerTrackingProvider() }.getOrNull() }
     DisposableEffect(provider) {
         val listener=ControllerTrackingProvider.ControllerActionListener { a ->
             val lTrig=a.left.triggerPressed
             val rTrig=a.right.triggerPressed
-            if(!lTrig && !rTrig) {
+            val grip=a.left.gripPressed || a.right.gripPressed
+            val aHeld=a.right.aButtonPressed
+            if(!lTrig && !rTrig && !grip && !aHeld) {
                 input.set(null)
             } else {
                 val l=a.left.thumbstickValue
@@ -309,7 +317,9 @@ internal fun ImmersiveShortcut(
                 input.set(TriggerStick(
                     SystemClock.elapsedRealtime(),
                     l.x,l.y,r.x,r.y,lTrig,rTrig,
-                    a.left.thumbstickPressed || a.right.thumbstickPressed
+                    a.left.thumbstickPressed || a.right.thumbstickPressed,
+                    grip,
+                    aHeld
                 ))
             }
         }
@@ -358,6 +368,18 @@ internal fun ImmersiveShortcut(
             val rx=deadzone(sample.rx)
             val ry=deadzone(sample.ry)
             val stickActive=lx!=0f || ly!=0f || rx!=0f || ry!=0f
+            // Hold A + stick X to step 3D horizontal eye convergence (左右瞳距) in VR180/360.
+            if(sample.aHeld && !sample.lTrig && !sample.rTrig && !sample.grip) {
+                val axis=if(abs(rx)>=abs(lx)) rx else lx
+                if(abs(axis)>0.45f) {
+                    if(!clickHeld) {
+                        eyeShift?.invoke(if(axis>0f) 1 else -1)
+                        clickHeld=true
+                    }
+                } else clickHeld=false
+                continue
+            }
+            if(locked && !sample.grip && !stickActive) continue
             if(!active) {
                 if(holdStartMs==0L) holdStartMs=nowMs
                 if(!stickActive && nowMs-holdStartMs<TRIGGER_HOLD_MS) continue
@@ -371,12 +393,12 @@ internal fun ImmersiveShortcut(
                     p?.rotation?.let { controllerAngles(it) }
                 }.getOrNull()
             }
-            // 1) Grab-and-drag view by waving/rotating the controller while holding index trigger.
-            val nowAngles=runCatching {
+            // 1) Grab-and-drag view by waving/rotating the controller while holding index trigger (disabled while HUD is open).
+            val nowAngles=if(!locked && (sample.lTrig || sample.rTrig)) runCatching {
                 val data=provider?.latestData
                 val p=if(dragRight) data?.right else data?.left
                 p?.rotation?.let { controllerAngles(it) }
-            }.getOrNull()
+            }.getOrNull() else null
             if(nowAngles!=null && prevAngles!=null) {
                 val dyaw=wrapDeltaDeg(nowAngles.yaw-prevAngles.yaw)
                 val dpitch=nowAngles.pitch-prevAngles.pitch
