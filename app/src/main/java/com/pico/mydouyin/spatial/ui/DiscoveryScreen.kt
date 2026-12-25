@@ -21,16 +21,21 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -396,13 +401,31 @@ internal fun ModeFeedWorkbench(compact:Boolean=false,
             return
         }
 
-        // Combined Shelves + Main Grid + Live Groups
+        // Combined Shelves + Main Grid + Live Groups (auto infinite-scroll feed)
         val cols = if(compact) 2 else if (mode.vertical) 5 else 4
         val allItems = SpatialAppStore.feedItems
         val shelves = SpatialAppStore.feedShelves
         val liveGroups = if (mode == Mode.LIVE) SpatialAppStore.liveGroups else emptyList()
+        val gridState = rememberLazyGridState()
+        val channelId = SpatialAppStore.selectedChannel?.id.orEmpty()
+        LaunchedEffect(gridState, mode, channelId, allItems.size) {
+            snapshotFlow {
+                val info = gridState.layoutInfo
+                val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+                val total = info.totalItemsCount
+                total > 0 && lastVisible >= total - cols * 2
+            }
+                .distinctUntilChanged()
+                .filter { it }
+                .collect {
+                    if (SpatialAppStore.feedHasMore && !SpatialAppStore.feedLoading) {
+                        SpatialAppStore.loadMoreFeed()
+                    }
+                }
+        }
 
         LazyVerticalGrid(
+            state = gridState,
             columns = GridCells.Fixed(cols),
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -473,15 +496,13 @@ internal fun ModeFeedWorkbench(compact:Boolean=false,
                 }
             }
 
-            if (SpatialAppStore.feedHasMore) {
-                item(key = "load-more", span = { GridItemSpan(cols) }) {
+            if (SpatialAppStore.feedHasMore && SpatialAppStore.feedLoading) {
+                item(key = "load-more-indicator", span = { GridItemSpan(cols) }) {
                     Box(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Button(onClick = { SpatialAppStore.loadMoreFeed() }) {
-                            Text(if (SpatialAppStore.feedLoading) "加载中..." else "加载更多", color = GlassInk)
-                        }
+                        Text("正在加载更多…", style = PicoTheme.typography.bodyMedium, color = GlassSecondary)
                     }
                 }
             }
