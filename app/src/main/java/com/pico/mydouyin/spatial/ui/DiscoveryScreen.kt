@@ -411,7 +411,7 @@ internal fun ModeFeedWorkbench(compact:Boolean=false,
         }
 
         // Combined Shelves + Staggered Waterfall Feed + Live Groups (auto infinite scroll)
-        val cols = if (compact) 2 else if (mode.vertical) 5 else 4
+        val cols = if (compact) 2 else 4
         val allItems = SpatialAppStore.feedItems
         val shelves = SpatialAppStore.feedShelves
         val liveGroups = if (mode == Mode.LIVE) SpatialAppStore.liveGroups else emptyList()

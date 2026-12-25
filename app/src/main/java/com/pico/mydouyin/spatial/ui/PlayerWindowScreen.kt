@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -342,21 +344,28 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                 }
             }
         }
-        // Control bar sits cleanly OUTSIDE below the video frame (never covers the picture).
-        if (visible) {
-            Box(
-                Modifier
-                    .widthIn(max = 1120.dp)
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-            ) {
-                CinemaGlassTheme {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(24.dp))
-                            .cinemaSurface()
-                    ) {
+        // Always reserve the external bottom slot so showing/hiding controls never resizes or shifts the video.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(118.dp)
+                .wrapContentHeight(align = Alignment.Top, unbounded = true),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            if (visible) {
+                Box(
+                    Modifier
+                        .widthIn(max = 1120.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                ) {
+                    CinemaGlassTheme {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(24.dp))
+                                .cinemaSurface()
+                        ) {
                                 var options by remember { mutableStateOf(false) }
                                 if (editingFormat) {
                                     SourceFormatOptions(probe,layout,autoImmersive,{
@@ -461,6 +470,7 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                         }
                                     },
                                 )
+                        }
                     }
                 }
             }
