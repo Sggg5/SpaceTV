@@ -27,11 +27,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.pico.mydouyin.spatial.state.SpatialAppStore
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TextField
+import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import dev.margbug.mydouyin.tv.core.MediaCard
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 private const val DESKTOP_USER_AGENT =
@@ -137,17 +146,149 @@ private fun saveBookmarks(ctx: Context, list: List<BrowserBookmark>) {
 // 2. Skips sensitive auth domains.
 // 3. Sniffs video/<source> tags and fetch/XHR media playlists while filtering muted looping banners.
 // 4. Exposes viewport zoom and center-container smooth scrolling helpers.
+private fun deoVrTagFrom(screenType: String, stereoMode: String): String {
+    val st = screenType.lowercase()
+    val proj = when {
+        "mkx" in st || "200" in st -> "MKX200"
+        "rf52" in st || "190" in st -> "RF190"
+        "fish" in st -> "FISHEYE_180"
+        "sphere" in st || "360" in st -> "VR360"
+        "dome" in st || "180" in st -> "VR180"
+        "flat" in st -> ""
+        else -> "VR180"
+    }
+    if (proj.isEmpty()) return ""
+    val sm = stereoMode.lowercase()
+    val eyes = when {
+        "tb" in sm || "ou" in sm -> "TB"
+        "off" in sm || "mono" in sm -> "MONO"
+        else -> "SBS"
+    }
+    return "${proj}_${eyes}"
+}
+
+private fun parseDeoJsonObject(obj: JSONObject, fallbackTitle: String): Pair<String, String>? {
+    val screenType = obj.optString("screenType").ifBlank { obj.optString("projection") }
+    val stereoMode = obj.optString("stereoMode")
+    val tag = deoVrTagFrom(screenType, stereoMode)
+    val baseTitle = obj.optString("title").ifBlank { fallbackTitle }.ifBlank { "DeoVR 视频" }
+    val taggedTitle = if (tag.isNotEmpty() && !baseTitle.contains(Regex("""(?i)180|360|fish|mkx|rf"""))) {
+        "$baseTitle $tag"
+    } else baseTitle
+
+    val candidates = mutableListOf<Pair<Int, String>>()
+    val encodings = obj.optJSONArray("encodings")
+    if (encodings != null) {
+        for (i in 0 until encodings.length()) {
+            val enc = encodings.optJSONObject(i) ?: continue
+            val sources = enc.optJSONArray("videoSources") ?: continue
+            for (j in 0 until sources.length()) {
+                val src = sources.optJSONObject(j) ?: continue
+                val url = src.optString("url")
+                if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
+                    val res = src.optInt("resolution", 0)
+                    candidates.add(res to url)
+                }
+            }
+        }
+    }
+    if (candidates.isNotEmpty()) {
+        val best = candidates.maxByOrNull { it.first }!!.second
+        return best to taggedTitle
+    }
+    val direct = obj.optString("video_url")
+        .ifBlank { obj.optString("streamUrl") }
+        .ifBlank { obj.optString("url") }
+    if (direct.startsWith("http://", true) || direct.startsWith("https://", true)) {
+        return direct to taggedTitle
+    }
+    return null
+}
+
+private val deoHttpClient by lazy {
+    OkHttpClient.Builder()
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .build()
+}
+
 private val SPACE_BROWSER_SCRIPT = """
 (() => {
   try { delete window.ttwebview; delete window.TTCommon; } catch (e) {}
   if (window.__spaceTvInstalled) return;
   Object.defineProperty(window, '__spaceTvInstalled', { value: true });
   const isAuthPage = /^accounts\.(google|youtube)\.com$/i.test(location.hostname);
+  const isDeoHost = /(^|\.)deovr\.com$/i.test(location.hostname);
   const bridge = window.spaceTvBridge;
-  const emit = (url, title) => {
+  const hasVrHint = t => /180|360|fish[ _.-]?eye|mkx|rf\d/i.test(t || '');
+  const deoTagFrom = (screenType, stereoMode) => {
+    const st = String(screenType || '').toLowerCase();
+    let proj = '';
+    if (st.includes('mkx') || st.includes('200')) proj = 'MKX200';
+    else if (st.includes('rf52') || st.includes('190')) proj = 'RF190';
+    else if (st.includes('fish')) proj = 'FISHEYE_180';
+    else if (st.includes('sphere') || st.includes('360')) proj = 'VR360';
+    else if (st.includes('dome') || st.includes('180')) proj = 'VR180';
+    else if (st.includes('flat')) return '';
+    else proj = 'VR180';
+    const sm = String(stereoMode || '').toLowerCase();
+    let eyes = 'SBS';
+    if (sm.includes('tb') || sm.includes('ou')) eyes = 'TB';
+    else if (sm === 'off' || sm.includes('mono')) eyes = 'MONO';
+    return proj + '_' + eyes;
+  };
+  const inferPageVrTag = () => {
+    try {
+      const text = (document.title + ' ' + ((document.querySelector('meta[name="description"]') || {}).content || '')).toLowerCase();
+      if (/mkx\s*200/.test(text)) return 'MKX200_SBS';
+      if (/rf\s*52|190°|190\s*deg/.test(text)) return 'RF190_SBS';
+      if (/fish\s*eye/.test(text)) return 'FISHEYE_180_SBS';
+      if (/360°|360\s*deg|vr\s*360/.test(text)) return 'VR360_SBS';
+      return 'VR180_SBS';
+    } catch (e) { return 'VR180_SBS'; }
+  };
+  const withVrTitle = (rawTitle, explicitTag) => {
+    const t = String(rawTitle || document.title || '').trim();
+    if (explicitTag && !hasVrHint(t)) return (t ? t + ' ' : '') + explicitTag;
+    if (isDeoHost && !hasVrHint(t)) return (t ? t + ' ' : '') + inferPageVrTag();
+    return t;
+  };
+  const emit = (url, title, isVr) => {
     try {
       if (!bridge || !url || !/^https?:\/\//i.test(url)) return;
-      bridge.onMedia(url, title || document.title || '', location.href);
+      const tagged = withVrTitle(title, '');
+      if (isVr && bridge.onVrMedia) bridge.onVrMedia(url, tagged, location.href);
+      else bridge.onMedia(url, tagged, location.href);
+    } catch (e) {}
+  };
+  const parseDeoJson = obj => {
+    try {
+      if (!obj || typeof obj !== 'object') return;
+      const tag = deoTagFrom(obj.screenType || obj.projection, obj.stereoMode);
+      const baseTitle = withVrTitle(obj.title || document.title || 'DeoVR 视频', tag);
+      const list = [];
+      if (Array.isArray(obj.encodings)) {
+        obj.encodings.forEach(enc => {
+          if (enc && Array.isArray(enc.videoSources)) {
+            enc.videoSources.forEach(s => {
+              if (s && typeof s.url === 'string' && /^https?:\/\//i.test(s.url)) {
+                list.push({ res: Number(s.resolution) || 0, url: s.url });
+              }
+            });
+          }
+        });
+      }
+      if (list.length > 0) {
+        list.sort((a, b) => b.res - a.res);
+        emit(list[0].url, baseTitle, !!tag);
+        return;
+      }
+      const direct = obj.video_url || obj.streamUrl || '';
+      if (typeof direct === 'string' && /^https?:\/\//i.test(direct)) {
+        emit(direct, baseTitle, !!tag || isDeoHost);
+      }
     } catch (e) {}
   };
   if (window === top) {
@@ -192,19 +333,42 @@ private val SPACE_BROWSER_SCRIPT = """
     try {
       if (!v || isBanner(v)) return;
       const src = v.currentSrc || v.src || '';
-      if (/^https?:\/\//i.test(src)) emit(src, document.title);
+      if (/^https?:\/\//i.test(src)) emit(src, document.title, isDeoHost);
       v.querySelectorAll('source').forEach(s => {
         const u = s.getAttribute('src');
-        if (u) emit(new URL(u, location.href).href, document.title);
+        if (u) emit(new URL(u, location.href).href, document.title, isDeoHost);
+      });
+    } catch (e) {}
+  };
+  const checkDeoElements = () => {
+    try {
+      document.querySelectorAll('deo-video').forEach(el => {
+        const angle = el.getAttribute('angle') || '180';
+        const fmt = el.getAttribute('format') || 'LR';
+        const screenType = angle === '360' ? 'sphere' : 'dome';
+        const stereoMode = /tb|ou/i.test(fmt) ? 'tb' : (/mono|off/i.test(fmt) ? 'off' : 'sbs');
+        const tag = deoTagFrom(screenType, stereoMode);
+        const title = withVrTitle(el.getAttribute('title') || document.title, tag);
+        const directSrc = el.getAttribute('src');
+        if (directSrc) emit(new URL(directSrc, location.href).href, title, true);
+        el.querySelectorAll('source').forEach(s => {
+          const u = s.getAttribute('src');
+          if (u) emit(new URL(u, location.href).href, title, true);
+        });
       });
     } catch (e) {}
   };
   document.addEventListener('play', e => {
     if (e.target instanceof HTMLVideoElement) checkVideo(e.target);
+    checkDeoElements();
   }, true);
   document.addEventListener('loadedmetadata', e => {
     if (e.target instanceof HTMLVideoElement) checkVideo(e.target);
   }, true);
+  document.addEventListener('DOMContentLoaded', () => {
+    checkDeoElements();
+    document.querySelectorAll('video').forEach(checkVideo);
+  });
   const origFetch = window.fetch;
   if (origFetch) {
     window.fetch = async function() {
@@ -212,22 +376,36 @@ private val SPACE_BROWSER_SCRIPT = """
       try {
         const u = res && res.url ? res.url : '';
         const ct = res && res.headers ? (res.headers.get('content-type') || '') : '';
-        if (mediaRe.test(u) || /mpegurl/i.test(ct)) emit(u, document.title);
+        if (mediaRe.test(u) || /mpegurl/i.test(ct)) emit(u, document.title, isDeoHost);
+        else if (/json/i.test(ct) || /deovr/i.test(u)) {
+          res.clone().json().then(parseDeoJson).catch(() => {});
+        }
       } catch (e) {}
       return res;
     };
   }
   const origOpen = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function(method, url) {
+    let abs = '';
     try {
       if (typeof url === 'string') {
-        const abs = new URL(url, location.href).href;
-        if (mediaRe.test(abs)) emit(abs, document.title);
+        abs = new URL(url, location.href).href;
+        if (mediaRe.test(abs)) emit(abs, document.title, isDeoHost);
       }
     } catch (e) {}
+    if (abs && (isDeoHost || /deovr|video/i.test(abs))) {
+      this.addEventListener('load', function() {
+        try {
+          if (typeof this.responseText === 'string' && this.responseText.length > 2 && this.responseText[0] === '{') {
+            parseDeoJson(JSON.parse(this.responseText));
+          }
+        } catch (e) {}
+      });
+    }
     return origOpen.apply(this, arguments);
   };
   window.__spaceTvScan = () => {
+    checkDeoElements();
     document.querySelectorAll('video').forEach(checkVideo);
   };
 })();
@@ -242,6 +420,8 @@ internal fun BrowserWorkbench(
     headerState: BrowserBarState? = null,
 ) {
     val ctx = LocalContext.current.applicationContext
+    val navigator = LocalSpatialNavigator.current
+    val scope = rememberCoroutineScope()
     var localAddressInput by remember { mutableStateOf("") }
     fun getAddressInput(): String = headerState?.addressInput ?: localAddressInput
     fun setAddressInput(value: String) {
@@ -262,21 +442,23 @@ internal fun BrowserWorkbench(
     val sniffed = remember { mutableStateListOf<SniffedVideo>() }
     var bookmarks by remember { mutableStateOf(loadBookmarks(ctx)) }
 
-    fun recordMedia(url: String, title: String, pageUrl: String) {
+    fun recordMedia(url: String, title: String, pageUrl: String, forceVr: Boolean = false) {
         if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) return
         if (isLikelyAdUrl(url)) return
         val lower = url.lowercase()
         // YouTube serves signed/byte-range DASH chunks that cannot be handed off directly to ExoPlayer.
         if ("googlevideo.com" in lower || ("youtube.com" in lower && "videoplayback" in lower)) return
-        if (!MEDIA_URL_REGEX.containsMatchIn(url) && !url.contains("m3u8", true)) return
+        val isDeo = "deovr.com" in pageUrl.lowercase() || "deovr.com" in lower
+        if (!forceVr && !isDeo && !MEDIA_URL_REGEX.containsMatchIn(url) && !url.contains("m3u8", true)) return
         if (sniffed.any { it.url == url }) return
+        val kind = if (forceVr || isDeo) "VR" else mediaKindOf(url)
         sniffed.add(
             0,
             SniffedVideo(
                 url = url,
                 title = title.ifBlank { pageTitle }.ifBlank { "网页视频" },
                 pageUrl = pageUrl.ifBlank { currentUrl },
-                kind = mediaKindOf(url)
+                kind = kind
             )
         )
         if (sniffed.size > 30) sniffed.removeAt(sniffed.lastIndex)
@@ -310,6 +492,65 @@ internal fun BrowserWorkbench(
         LibraryPlayback.browserHeaders[film.key] = headers
         val card = LibraryPlayback.card(film)
         onPlay(card, listOf(card))
+    }
+
+    fun playInVr(video: SniffedVideo) {
+        val vrTitle = if (video.title.contains(Regex("""(?i)180|360|fish|mkx|rf"""))) {
+            video.title
+        } else {
+            "${video.title} VR180_SBS"
+        }
+        playInCinema(video.copy(title = vrTitle, kind = "VR"))
+        scope.launch {
+            delay(350L)
+            val opened = runCatching { ProjectionStage.enter(navigator, cinema = false) }.getOrDefault(false)
+            if (!opened) {
+                SpatialAppStore.showToast("未能直接进入 VR 模式，可在播放器中点击「氛围影院」或切换 3D 格式")
+            }
+        }
+    }
+
+    fun handleDeoDeepLink(rawUri: String) {
+        val target = rawUri.removePrefix("deovr://").removePrefix("DEOVR://")
+            .let { if (it.startsWith("http://", true) || it.startsWith("https://", true)) it else "https://$it" }
+        val page = currentUrl
+        val ua = webViewRef?.settings?.userAgentString.orEmpty()
+        val cookie = runCatching { CookieManager.getInstance().getCookie(target) }.getOrNull()
+            ?: runCatching { CookieManager.getInstance().getCookie(page) }.getOrNull()
+            .orEmpty()
+        if (MEDIA_URL_REGEX.containsMatchIn(target)) {
+            val v = SniffedVideo(target, pageTitle.ifBlank { "DeoVR 视频" }, page, "VR")
+            recordMedia(v.url, v.title, v.pageUrl, forceVr = true)
+            playInVr(v)
+            return
+        }
+        statusMsg = "正在解析 DeoVR 视频…"
+        scope.launch {
+            val parsed = withContext(Dispatchers.IO) {
+                runCatching {
+                    val req = Request.Builder().url(target).apply {
+                        if (ua.isNotBlank()) header("User-Agent", ua)
+                        if (cookie.isNotBlank()) header("Cookie", cookie)
+                        if (page.startsWith("http")) header("Referer", page)
+                    }.build()
+                    deoHttpClient.newCall(req).execute().use { res ->
+                        val body = res.body?.string().orEmpty()
+                        if (body.trimStart().startsWith("{")) {
+                            parseDeoJsonObject(JSONObject(body), pageTitle)
+                        } else null
+                    }
+                }.getOrNull()
+            }
+            if (parsed != null) {
+                statusMsg = ""
+                val (streamUrl, taggedTitle) = parsed
+                val v = SniffedVideo(streamUrl, taggedTitle, page, "VR")
+                recordMedia(v.url, v.title, v.pageUrl, forceVr = true)
+                playInVr(v)
+            } else {
+                statusMsg = "未能从该 DeoVR 链接解析出直链，请先在网页中点播放再点顶部「VR 模式」"
+            }
+        }
     }
 
     LaunchedEffect(refresh) {
@@ -461,7 +702,8 @@ internal fun BrowserWorkbench(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    SourceChoice("沉浸播放", true) { playInCinema(latest) }
+                    SourceChoice("VR 模式", true) { playInVr(latest) }
+                    SourceChoice("小窗播放") { playInCinema(latest) }
                     if (sniffed.size > 1) {
                         SourceChoice(if (showMediaList) "收起" else "选择其它") { showMediaList = !showMediaList }
                     }
@@ -504,7 +746,7 @@ internal fun BrowserWorkbench(
             ) {
                 Text("空间浏览器", color = GlassInk)
                 Text(
-                    "输入任意网页地址即可浏览；播放网页视频或检测到 HLS / MP4 直链时，顶部会出现「沉浸播放」按钮，一键切入空间影院（支持氛围光晕、字幕贴屏与 2D 转 3D）。",
+                    "输入任意网页地址即可浏览；播放网页视频或打开 DeoVR 等 VR 网站时，顶部会出现「VR 模式 / 小窗播放」按钮（WebView 不支持 WebXR 网页内直接进 VR，请使用顶部「VR 模式」或 DeoVR 的 VR 链接切入原生 VR180/VR360 影院）。",
                     color = GlassSecondary
                 )
                 Text("常用网站", color = GlassInk)
@@ -570,7 +812,11 @@ internal fun BrowserWorkbench(
                         addJavascriptInterface(object {
                             @JavascriptInterface
                             fun onMedia(url: String, title: String, pageUrl: String) {
-                                post { recordMedia(url, title, pageUrl) }
+                                post { recordMedia(url, title, pageUrl, forceVr = false) }
+                            }
+                            @JavascriptInterface
+                            fun onVrMedia(url: String, title: String, pageUrl: String) {
+                                post { recordMedia(url, title, pageUrl, forceVr = true) }
                             }
                         }, "spaceTvBridge")
                         webChromeClient = object : WebChromeClient() {
@@ -581,6 +827,10 @@ internal fun BrowserWorkbench(
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                                 val u = request?.url ?: return false
+                                if (u.scheme.equals("deovr", true)) {
+                                    post { handleDeoDeepLink(u.toString()) }
+                                    return true
+                                }
                                 return u.scheme !in setOf("http", "https")
                             }
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
