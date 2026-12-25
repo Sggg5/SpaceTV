@@ -64,6 +64,7 @@ internal class StereoRenderer(
     @Volatile private var rvmFailed = false
     @Volatile private var rvmBusy = false
     @Volatile private var rvmHasTexture = false
+    private var lastRvmMs = 0L
     private val rvmIn = ByteBuffer.allocateDirect(com.pico.mydouyin.spatial.player.RvmMatting.IN_W * com.pico.mydouyin.spatial.player.RvmMatting.IN_H * 4)
     private val rvmOut = ByteBuffer.allocateDirect(com.pico.mydouyin.spatial.player.RvmMatting.IN_W * com.pico.mydouyin.spatial.player.RvmMatting.IN_H)
     private var rvmTex = 0
@@ -968,7 +969,8 @@ internal class StereoRenderer(
                 }
             }
             val activeRvm=rvmSession
-            if(activeRvm!=null && !rvmBusy && !rvmFailed) {
+            if(activeRvm!=null && !rvmBusy && !rvmFailed && now-lastRvmMs>=150L) {
+                lastRvmMs=now
                 rvmBusy=true
                 val rw=com.pico.mydouyin.spatial.player.RvmMatting.IN_W
                 val rh=com.pico.mydouyin.spatial.player.RvmMatting.IN_H
@@ -977,6 +979,7 @@ internal class StereoRenderer(
                 rvmIn.rewind()
                 glReadPixels(0,0,rw,rh,GL_RGBA,GL_UNSIGNED_BYTE,rvmIn)
                 glBindFramebuffer(GL_FRAMEBUFFER,0)
+                glViewport(0,0,outputWidth,outputHeight)
                 rvmWorker.execute {
                     val ok=try { activeRvm.segment(rvmIn,rvmOut) } catch(t:Throwable) {
                         android.util.Log.w("StereoRenderer","RVM segment failed",t)

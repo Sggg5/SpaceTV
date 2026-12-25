@@ -63,7 +63,7 @@ internal object RvmMatting {
 internal class RvmSession(modelFile: File) : AutoCloseable {
     private val env = OrtEnvironment.getEnvironment()
     private val opts = OrtSession.SessionOptions().apply {
-        setIntraOpNumThreads(4)
+        setIntraOpNumThreads(2)
         setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
     }
     private val session = env.createSession(modelFile.absolutePath, opts)
