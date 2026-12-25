@@ -177,54 +177,64 @@ internal fun MiniPlayerWindowScreen(slotId: String) {
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .clip(RoundedCornerShape(22.dp))
-            .background(Color.Black),
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                TextureView(ctx).also { tv ->
-                    player.setVideoTextureView(tv)
-                }
-            },
-            update = { tv ->
-                player.setVideoTextureView(tv)
-            },
-        )
-
-        // Tap toggles floating controls; double-tap toggles play/pause.
+        // Video frame — controls sit cleanly OUTSIDE below so the picture is never covered.
         Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color(0x01000000))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) {
-                    val now = SystemClock.elapsedRealtime()
-                    if (now - lastTapMs <= 320L) {
-                        lastTapMs = 0L
-                        if (player.isPlaying) player.pause() else player.play()
-                    } else {
-                        lastTapMs = now
-                        showHud = !showHud
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color.Black),
+        ) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    TextureView(ctx).also { tv ->
+                        player.setVideoTextureView(tv)
                     }
                 },
-        )
+                update = { tv ->
+                    player.setVideoTextureView(tv)
+                },
+            )
+
+            // Tap toggles external controls; double-tap toggles play/pause.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color(0x01000000))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - lastTapMs <= 320L) {
+                            lastTapMs = 0L
+                            if (player.isPlaying) player.pause() else player.play()
+                        } else {
+                            lastTapMs = now
+                            showHud = !showHud
+                        }
+                    },
+            )
+        }
 
         if (showHud) {
-            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(14.dp)) {
-                CinemaGlassTheme {
-                    // Top title + close pill
+            CinemaGlassTheme {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .cinemaSurface()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .cinemaSurface()
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -241,63 +251,48 @@ internal fun MiniPlayerWindowScreen(slotId: String) {
                             MiniPlayerManager.clearSlot(slotId)
                         }
                     }
-                }
-            }
-
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(14.dp)) {
-                CinemaGlassTheme {
-                    // Bottom frosted glass capsule
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(22.dp))
-                            .cinemaSurface()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    if (!payload.isLive && durMs > 0L) {
+                        val shown = dragging?.toLong() ?: posMs.coerceIn(0L, durMs)
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(formatDurationMs(shown), style = PicoTheme.typography.bodyTiny, color = GlassInk)
+                            Box(Modifier.weight(1f)) {
+                                FullWidthSeekBar(
+                                    value = shown.toFloat(),
+                                    valueRange = 0f..durMs.toFloat(),
+                                    onValueChange = { dragging = it },
+                                    onValueChangeFinished = {
+                                        dragging?.let { player.seekTo(it.toLong()) }
+                                        dragging = null
+                                    },
+                                )
+                            }
+                            Text(formatDurationMs(durMs), style = PicoTheme.typography.bodyTiny, color = GlassSecondary)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (!payload.isLive && durMs > 0L) {
-                            val shown = dragging?.toLong() ?: posMs.coerceIn(0L, durMs)
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Text(formatDurationMs(shown), style = PicoTheme.typography.bodyTiny, color = GlassInk)
-                                Box(Modifier.weight(1f)) {
-                                    FullWidthSeekBar(
-                                        value = shown.toFloat(),
-                                        valueRange = 0f..durMs.toFloat(),
-                                        onValueChange = { dragging = it },
-                                        onValueChangeFinished = {
-                                            dragging?.let { player.seekTo(it.toLong()) }
-                                            dragging = null
-                                        },
-                                    )
-                                }
-                                Text(formatDurationMs(durMs), style = PicoTheme.typography.bodyTiny, color = GlassSecondary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (!payload.isLive) {
+                                SourceChoice("-10s") { player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L)) }
+                            }
+                            SourceChoice(if (isPlaying) "暂停" else "播放", true) {
+                                if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
+                                if (player.isPlaying) player.pause() else player.play()
+                            }
+                            if (!payload.isLive) {
+                                SourceChoice("+10s") { player.seekTo((player.currentPosition + 10_000L).coerceAtMost(durMs.coerceAtLeast(0L))) }
                             }
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                if (!payload.isLive) {
-                                    SourceChoice("-10s") { player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L)) }
-                                }
-                                SourceChoice(if (isPlaying) "暂停" else "播放", true) {
-                                    if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
-                                    if (player.isPlaying) player.pause() else player.play()
-                                }
-                                if (!payload.isLive) {
-                                    SourceChoice("+10s") { player.seekTo((player.currentPosition + 10_000L).coerceAtMost(durMs.coerceAtLeast(0L))) }
-                                }
-                            }
-                            SourceChoice(if (isMuted) "静音中" else "有声", !isMuted) {
-                                isMuted = !isMuted
-                                player.volume = if (isMuted) 0f else 1f
-                            }
+                        SourceChoice(if (isMuted) "静音中" else "有声", !isMuted) {
+                            isMuted = !isMuted
+                            player.volume = if (isMuted) 0f else 1f
                         }
                     }
                 }

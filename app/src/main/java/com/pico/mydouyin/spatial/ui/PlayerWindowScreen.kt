@@ -213,8 +213,13 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
             minWidth = w * range.start, minHeight = h * range.start,
             maxWidth = w * range.endInclusive, maxHeight = h * range.endInclusive,
         )
-        Box(bounds.fillMaxSize()) {
-            androidx.compose.runtime.key(route, nativeSize, windowSize, layout, useShader, colorSize) {
+        Column(
+            bounds.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(20.dp))) {
+                androidx.compose.runtime.key(route, nativeSize, windowSize, layout, useShader, colorSize) {
                 SpatialVideoSurface(
                     modifier = Modifier.fillMaxSize(),
                     route = route,
@@ -332,22 +337,26 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                         }
                         CaptionLine(Modifier.align(captionAlign).fillMaxWidth(.92f)
                             .padding(top=if(captionPosition==0) 36.dp else 0.dp,
-                                bottom=if(captionPosition!=2) 0.dp else if(visible) 310.dp else 35.dp))
-                        if (visible) {
-                            Box(
-                                Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .widthIn(max = 1120.dp)
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 24.dp, vertical = 18.dp),
-                            ) {
-                                CinemaGlassTheme {
-                                    Column(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(26.dp))
-                                            .cinemaSurface()
-                                    ) {
+                                bottom=if(captionPosition!=2) 0.dp else 28.dp))
+                    }
+                }
+            }
+        }
+        // Control bar sits cleanly OUTSIDE below the video frame (never covers the picture).
+        if (visible) {
+            Box(
+                Modifier
+                    .widthIn(max = 1120.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            ) {
+                CinemaGlassTheme {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(24.dp))
+                            .cinemaSurface()
+                    ) {
                                 var options by remember { mutableStateOf(false) }
                                 if (editingFormat) {
                                     SourceFormatOptions(probe,layout,autoImmersive,{
@@ -452,13 +461,10 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                         }
                                     },
                                 )
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
             }
+        }
         }
     }
 }
