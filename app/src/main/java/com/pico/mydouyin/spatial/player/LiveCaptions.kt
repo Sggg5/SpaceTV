@@ -20,17 +20,17 @@ internal enum class CaptionMode(val label:String) {
 }
 
 internal class LiveCaptions(private val context:Context,private val scope:CoroutineScope) {
-    var mode by mutableStateOf(CaptionMode.OFF)
+    private val preferences=context.getSharedPreferences("caption_appearance",Context.MODE_PRIVATE)
+    var mode by mutableStateOf(runCatching { CaptionMode.valueOf(preferences.getString("mode",CaptionMode.OFF.name).orEmpty()) }.getOrDefault(CaptionMode.OFF))
         private set
     var line by mutableStateOf("")
         private set
     var status by mutableStateOf("")
         private set
-    var japaneseSpeech by mutableStateOf(false)
+    var japaneseSpeech by mutableStateOf(preferences.getBoolean("ja_speech",false))
         private set
-    var japaneseTarget by mutableStateOf(false)
+    var japaneseTarget by mutableStateOf(preferences.getBoolean("ja_target",false))
         private set
-    private val preferences=context.getSharedPreferences("caption_appearance",Context.MODE_PRIVATE)
     var sizeIndex by mutableIntStateOf(preferences.getInt("size",1).coerceIn(0,3))
         private set
     var backgroundIndex by mutableIntStateOf(preferences.getInt("background",2).coerceIn(0,3))
@@ -72,14 +72,19 @@ internal class LiveCaptions(private val context:Context,private val scope:Corout
         if(speech==japaneseSpeech && target==japaneseTarget) return
         japaneseSpeech=speech
         japaneseTarget=target
+        preferences.edit().putBoolean("ja_speech",speech).putBoolean("ja_target",target).apply()
         restart(cursor)
     }
     fun select(value:CaptionMode) {
         if(mode==value && reader!=null) return
         mode=value
+        preferences.edit().putString("mode",value.name).apply()
         restart(player?.currentPosition ?: 0)
     }
-    fun restoreMode(value:CaptionMode) { mode=value }
+    fun restoreMode(value:CaptionMode) {
+        mode=value
+        preferences.edit().putString("mode",value.name).apply()
+    }
     fun refreshAudio() { seek(player?.currentPosition ?: 0L) }
     fun bind(main:ExoPlayer,live:Boolean,source:()->MediaSource) {
         player=main

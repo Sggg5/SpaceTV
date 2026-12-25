@@ -290,7 +290,13 @@ internal fun ProjectionScreen() {
             scaleVector=Vector3(zoomF,zoomF,1f)
             position=Vector3(swayF,0f,cinemaDistance-distF)
         }
-    },{ centered++ })
+    },{ centered++ },{ step ->
+        val next=(view.eyes.horizontal+step).coerceIn(-40,40)
+        if(next!=view.eyes.horizontal) {
+            view=view.copy(eyes=view.eyes.copy(horizontal=next))
+            Store.showToast("瞳距偏移 $next")
+        }
+    })
     else ImmersiveShortcut(immersivePose,view.projection==Projection.FULL,{ immersivePose=it },{ applyStageTransform(placement,it) },{ centered++ })
     if(!hudVisible) DisposableEffect(Unit) {
         val provider=runCatching { ControllerTrackingProvider() }.getOrNull()
@@ -644,6 +650,27 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                     }
                     SourceChoice("完成",true) { menu="" }
                 }
+            } else if(menu=="playlist") {
+                val queue=Store.playQueue
+                val currentIdx=Store.queueIndex
+                Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Text("播放列表（${queue.size}）",Modifier.weight(1f),color=GlassInk)
+                        SourceChoice("上一条") { if(currentIdx>0) Store.playCard(queue[currentIdx-1],queue) }
+                        SourceChoice("下一条") { Store.playNextInQueue() }
+                        SourceChoice("完成",true) { menu="" }
+                    }
+                    androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max=220.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                        items(queue.size) { i ->
+                            val item=queue[i]
+                            val selected=i==currentIdx
+                            SourceChoice((if(selected) "▶ " else "${i+1}. ")+item.title.ifBlank { item.id }.take(34),selected) {
+                                Store.playCard(item,queue)
+                                menu=""
+                            }
+                        }
+                    }
+                }
             } else if(menu=="captions") CaptionOptions() else if(menu=="format") {
                 Row(horizontalArrangement=Arrangement.spacedBy(7.dp)) {
                     Projection.entries.forEach { mode ->
@@ -726,6 +753,9 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                 if(engine.durationMs>0) SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_forward10,"快进10秒") { engine.seekTo((engine.positionMs+10000).coerceAtMost(engine.durationMs)) }
                 Spacer(Modifier.width(1.dp).height(24.dp).background(GlassInk.copy(alpha=.18f)))
                 SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_subtitles,"字幕",menu=="captions") { menu=if(menu=="captions") "" else "captions" }
+                if(Store.playQueue.size>1) {
+                    SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_playlist,"播放列表",menu=="playlist") { menu=if(menu=="playlist") "" else "playlist" }
+                }
                 SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_quality,"画质",menu=="quality" || v.eyes.enhance!=0 || v.eyes.interpMode!=0) {
                     menu=if(menu=="quality") "" else "quality"
                 }

@@ -93,7 +93,9 @@ private data class TriggerStick(
     val ry:Float,
     val lTrig:Boolean,
     val rTrig:Boolean,
-    val recenter:Boolean
+    val recenter:Boolean,
+    val grip:Boolean=false,
+    val aHeld:Boolean=false
 )
 
 private const val TRIGGER_HOLD_MS=260L
@@ -129,19 +131,23 @@ internal fun CinemaShortcut(
     p:CinemaPlacement,
     place:(CinemaPlacement)->Unit,
     onLive:(yaw:Float,pitch:Float,roll:Float,zoom:Float,dist:Float,sway:Float)->Unit,
-    center:()->Unit
+    center:()->Unit,
+    onEyeShift:((Int)->Unit)?=null
 ) {
     val latest by rememberUpdatedState(p)
     val update by rememberUpdatedState(place)
     val live by rememberUpdatedState(onLive)
     val recenter by rememberUpdatedState(center)
+    val eyeShift by rememberUpdatedState(onEyeShift)
     val input=remember { AtomicReference<TriggerStick?>() }
     val provider=remember { runCatching { ControllerTrackingProvider() }.getOrNull() }
     DisposableEffect(provider) {
         val listener=ControllerTrackingProvider.ControllerActionListener { a ->
             val lTrig=a.left.triggerPressed
             val rTrig=a.right.triggerPressed
-            if(!lTrig && !rTrig) {
+            val grip=a.left.gripPressed || a.right.gripPressed
+            val aHeld=a.right.aButtonPressed
+            if(!lTrig && !rTrig && !grip && !aHeld) {
                 input.set(null)
             } else {
                 val l=a.left.thumbstickValue
@@ -149,7 +155,9 @@ internal fun CinemaShortcut(
                 input.set(TriggerStick(
                     SystemClock.elapsedRealtime(),
                     l.x,l.y,r.x,r.y,lTrig,rTrig,
-                    a.left.thumbstickPressed || a.right.thumbstickPressed
+                    a.left.thumbstickPressed || a.right.thumbstickPressed,
+                    grip,
+                    aHeld
                 ))
             }
         }
@@ -201,6 +209,17 @@ internal fun CinemaShortcut(
             val rx=deadzone(sample.rx)
             val ry=deadzone(sample.ry)
             val stickActive=lx!=0f || ly!=0f || rx!=0f || ry!=0f
+            // Hold A + stick X to step 3D horizontal eye convergence (左右瞳距).
+            if(sample.aHeld && !sample.lTrig && !sample.rTrig && !sample.grip) {
+                val axis=if(abs(rx)>=abs(lx)) rx else lx
+                if(abs(axis)>0.45f) {
+                    if(!clickHeld) {
+                        eyeShift?.invoke(if(axis>0f) 1 else -1)
+                        clickHeld=true
+                    }
+                } else clickHeld=false
+                continue
+            }
             if(!active) {
                 if(holdStartMs==0L) holdStartMs=nowMs
                 if(!stickActive && nowMs-holdStartMs<TRIGGER_HOLD_MS) continue
@@ -220,11 +239,11 @@ internal fun CinemaShortcut(
                 }.getOrNull()
             }
             // 1) Grab-and-drag + wrist roll twist while holding the index trigger.
-            val nowAngles=runCatching {
+            val nowAngles=if(sample.lTrig || sample.rTrig) runCatching {
                 val data=provider?.latestData
                 val pose=if(dragRight) data?.right else data?.left
                 pose?.rotation?.let { controllerAngles(it) }
-            }.getOrNull()
+            }.getOrNull() else null
             if(nowAngles!=null && prevAngles!=null) {
                 val dyaw=wrapDeltaDeg(nowAngles.yaw-prevAngles.yaw)
                 val dpitch=nowAngles.pitch-prevAngles.pitch
@@ -234,13 +253,20 @@ internal fun CinemaShortcut(
                 tgtRoll=(tgtRoll+droll*0.85f).coerceIn(-45f,45f)
             }
             prevAngles=nowAngles
-            // 2) Smooth frame-rate-independent thumbstick adjustments while holding trigger.
-            // In flat cinema mode, right-stick RIGHT (+rx) moves the floating screen RIGHT (+yaw).
+            // 2) Smooth frame-rate-independent thumbstick adjustments.
+            // Hold Grip for clean screen pan (左右/上下平移); hold Trigger for yaw/zoom/distance/sway.
             if(dt>0f) {
-                tgtYaw=(tgtYaw+rx*48f*dt).coerceIn(-90f,90f)
-                tgtZoom=(tgtZoom+ry*65f*dt).coerceIn(50f,160f)
-                tgtDist=(tgtDist-ly*45f*dt).coerceIn(40f,120f)
-                tgtSway=(tgtSway+lx*105f*dt).coerceIn(-150f,150f)
+                if(sample.grip && !sample.lTrig && !sample.rTrig) {
+                    val panX=if(abs(rx)>=abs(lx)) rx else lx
+                    val panY=if(abs(ry)>=abs(ly)) ry else ly
+                    tgtSway=(tgtSway+panX*110f*dt).coerceIn(-150f,150f)
+                    tgtPitch=(tgtPitch+panY*42f*dt).coerceIn(-60f,75f)
+                } else {
+                    tgtYaw=(tgtYaw+rx*48f*dt).coerceIn(-90f,90f)
+                    tgtZoom=(tgtZoom+ry*75f*dt).coerceIn(50f,350f)
+                    tgtDist=(tgtDist-ly*65f*dt).coerceIn(25f,300f)
+                    tgtSway=(tgtSway+lx*105f*dt).coerceIn(-150f,150f)
+                }
                 val alpha=1f-kotlin.math.exp(-20f*dt)
                 curYaw+=(tgtYaw-curYaw)*alpha
                 curPitch+=(tgtPitch-curPitch)*alpha
