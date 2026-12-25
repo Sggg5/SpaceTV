@@ -37,6 +37,11 @@ class LaunchActivity : SpatialLaunchActivity() {
             activity.startActivityForResult(intent,4203)
             return true
         }
+        fun requestRecordAudio():Boolean {
+            val activity=current?.get() ?: return false
+            activity.requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO),4204)
+            return true
+        }
     }
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
