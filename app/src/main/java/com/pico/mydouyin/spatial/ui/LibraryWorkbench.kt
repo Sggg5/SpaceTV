@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.*
+import com.pico.mydouyin.spatial.R
 import com.pico.mydouyin.spatial.player.SmbLocation
 import com.pico.mydouyin.spatial.player.SmbProgress
 import com.pico.mydouyin.spatial.player.smbIdentity
@@ -320,20 +321,20 @@ internal fun LibraryWorkbench(
                         Text(film.title,color=GlassInk)
                         Text(film.origin+" · "+film.name,color=GlassSecondary)
                         if(film.tags.isNotBlank()) Text(film.tags,color=GlassInk)
-                        LazyRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                            item { SourceChoice("返回") { detail=null } }
+                        LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            item { SourceIconChoice(R.drawable.ic_ctrl_back,"返回") { detail=null } }
                             val resume=if(film.origin=="SMB") SmbProgress.label(c,smbIdentity(SmbLocation(film.root).host,film.path)) else if(film.root.isDavRoot()) SmbProgress.label(c,LibraryPlayback.davVideoFor(film.root,film.path,film.name).key) else null
-                            item { SourceChoice(resume ?: "播放",true) {
+                            item { SourceChoice(resume ?: "▶ 播放",true) {
                                 val queue=(if(film.origin=="SMB" || film.root.isDavRoot()) {
                                     index.folders[film.root].orEmpty().filter { it.path.substringBeforeLast('/')==film.path.substringBeforeLast('/') }.ifEmpty { listOf(film) }
                                 } else if(film in films) films else listOf(film)).map(LibraryPlayback::card)
                                 onPlay(queue.first { it.id==film.key },queue)
                             } }
-                            item { SourceChoice(if(film.key in fav) "取消收藏" else "收藏",film.key in fav) {
+                            item { SourceIconChoice(R.drawable.ic_star,if(film.key in fav) "取消收藏" else "收藏",film.key in fav) {
                                 fav=if(film.key in fav) fav-film.key else fav+film.key
                                 prefs.edit().putStringSet("fav",fav).apply()
                             } }
-                            item { SourceChoice(if(film.key in seen) "标为未看" else "标为已看",film.key in seen) {
+                            item { SourceChoice(if(film.key in seen) "已看" else "未看",film.key in seen) {
                                 seen=if(film.key in seen) seen-film.key else seen+film.key
                                 prefs.edit().putStringSet("seen",seen).apply()
                             } }
@@ -351,7 +352,17 @@ internal fun LibraryWorkbench(
                         items(films,key={it.key}) { f ->
                             val host=remember(f.root) { if(f.origin=="SMB") SmbLocation(f.root) else null }
                             val entry=remember(f.path) { SmbLocation.Entry(f.name,false,f.path) }
-                            SmbTile(f.title,f.origin+(if(f.key in fav) " · 收藏" else "")+(if(f.key in seen) " · 已看" else ""),host,entry) { detail=f }
+                            SmbTile(
+                                title = f.title,
+                                detail = f.origin+(if(f.key in seen) " · 已看" else ""),
+                                host = host,
+                                entry = entry,
+                                isFavorite = f.key in fav,
+                                onToggleFavorite = {
+                                    fav=if(f.key in fav) fav-f.key else fav+f.key
+                                    prefs.edit().putStringSet("fav",fav).apply()
+                                },
+                            ) { detail=f }
                         }
                     }
                 }

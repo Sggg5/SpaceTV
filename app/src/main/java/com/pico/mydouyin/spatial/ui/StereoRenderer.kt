@@ -516,13 +516,15 @@ internal class StereoRenderer(
                 vec3 amb=sampleBlur2D(vec2(.5),.24);
                 light=mix(light,amb,smoothstep(1.60,3.70,r));
                 float luma=dot(light,vec3(.2126,.7152,.0722));
-                light=max(vec3(0.),mix(vec3(luma),light,1.42));
-                float falloff=exp(-.28*r);
-                light*=min(glow,1.15)*mix(.10,1.42,falloff);
+                light=max(vec3(0.),mix(vec3(luma),light,1.68));
+                float falloff=exp(-.20*r);
+                light*=min(glow,1.48)*mix(.22,1.88,falloff);
                 float lumaPeak=max(light.r,max(light.g,light.b));
                 float lightAlpha=smoothstep(.01,.16,lumaPeak);
-                float distAlpha=exp(-.40*r)*(1.-smoothstep(1.55,3.45,r));
-                float alpha=distAlpha*min(glow/.85,1.)*lightAlpha;
+                float coverage=smoothstep(.85,1.45,glow);
+                float distAlpha=exp(-.26*r)*(1.-smoothstep(1.85,3.85,r));
+                float alpha=clamp(distAlpha*min(glow/.68,1.28)*lightAlpha*1.28,0.,.96);
+                alpha=mix(alpha,max(alpha,.94)*lightAlpha,coverage);
                 return vec4(clamp(light,0.,1.)*alpha,alpha);
             }
             vec4 surround(vec2 q){

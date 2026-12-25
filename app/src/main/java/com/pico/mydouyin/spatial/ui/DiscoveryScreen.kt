@@ -1,5 +1,8 @@
 package com.pico.mydouyin.spatial.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -57,6 +60,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -131,9 +135,14 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
                 val barShape = RoundedCornerShape(44.dp)
                 val barHover = remember { MutableInteractionSource() }
                 val expanded by barHover.collectIsHoveredAsState()
+                val labelProgress by animateFloatAsState(
+                    targetValue = if (expanded) 1f else 0f,
+                    animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+                    label = "tabBarLabel",
+                )
                 Row(
                     modifier = Modifier
-                        .heightIn(min = if (expanded) 88.dp else 64.dp)
+                        .height(88.dp)
                         .clip(barShape)
                         .background(GlassTint)
                         .then(
@@ -147,31 +156,39 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
                 ) {
                     PrimaryTab.entries.filterNot { it == PrimaryTab.SEARCH }.forEach { tab ->
                         val active = selectedTab == tab
-                        Column(
+                        Box(
                             modifier = Modifier
-                                .widthIn(min = if (expanded) 76.dp else 60.dp)
+                                .width(74.dp)
+                                .height(70.dp)
                                 .clip(RoundedCornerShape(28.dp))
                                 .background(if (active) GlassActive else Color.Transparent)
                                 .spatialHoverEffect()
-                                .clickable { SpatialAppStore.selectPrimaryTab(tab) }
-                                .padding(horizontal = if (expanded) 16.dp else 14.dp, vertical = 10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                                .clickable { SpatialAppStore.selectPrimaryTab(tab) },
+                            contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 painter = painterResource(tabIconRes(tab)),
                                 tint = GlassInk,
                                 contentDescription = tab.title,
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .graphicsLayer {
+                                        translationY = -10.dp.toPx() * labelProgress
+                                    },
                             )
-                            androidx.compose.animation.AnimatedVisibility(visible = expanded) {
-                                Text(
-                                    text = tab.title,
-                                    style = PicoTheme.typography.labelSmall,
-                                    color = GlassInk,
-                                    maxLines = 1,
-                                )
-                            }
+                            Text(
+                                text = tab.title,
+                                style = PicoTheme.typography.labelSmall,
+                                color = GlassInk,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 6.dp)
+                                    .graphicsLayer {
+                                        alpha = labelProgress
+                                        translationY = (1f - labelProgress) * 4.dp.toPx()
+                                    },
+                            )
                         }
                     }
                 }

@@ -14,15 +14,19 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import com.pico.mydouyin.spatial.player.SmbLocation
+import com.pico.mydouyin.spatial.player.SmbQueue
 import com.pico.mydouyin.spatial.state.SpatialAppStore
 import dev.margbug.mydouyin.tv.core.MediaCard
 import dev.margbug.mydouyin.tv.core.PlayRequest
+import dev.margbug.mydouyin.tv.core.PlaySession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,11 +38,30 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
+internal suspend fun resolvePlaybackSession(appCtx: Context, card: MediaCard): PlaySession? =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            when (card.source.id) {
+                "smb" -> SmbQueue.session(card)
+                "library" -> LibraryPlayback.session(card)
+                "quark" -> QuarkDrive.resolve(card)
+                "hghub" -> HppSources(appCtx).resolve(card, 0)
+                else -> SpatialAppStore.client?.play(
+                    PlayRequest(source = card.source, id = card.id, extra = card.extra)
+                )
+            }
+        }.getOrNull()
+    }
+
 /**
  * Lightweight single-player muted hover-to-preview controller for discovery cards.
  * Reuses one ExoPlayer instance to avoid hardware decoder leaks while hovering across cards.
  */
 internal object HoverPreviewManager {
+    private val previewableSources = setOf(
+        "douyin", "hongguo", "bili", "live", "tvbox", "hghub", "smb", "library",
+    )
+
     var activeKey by mutableStateOf<String?>(null)
         private set
     var hasFirstFrame by mutableStateOf(false)
@@ -52,11 +75,36 @@ internal object HoverPreviewManager {
     private var job: Job? = null
     private var player: ExoPlayer? = null
     private var lastSessionId: String = ""
+    private var lastSessionIsCore: Boolean = false
 
     fun keyOf(card: MediaCard): String = "${card.source.id}:${card.id}"
 
+    fun smbKey(host: SmbLocation, entry: SmbLocation.Entry): String =
+        "smb:${host.host}:${entry.path}"
+
     fun canPreview(card: MediaCard): Boolean =
-        card.source.id in setOf("douyin", "hongguo", "bili", "live")
+        card.source.id in previewableSources
+
+    fun startSmb(context: Context, host: SmbLocation, entry: SmbLocation.Entry) {
+        if (entry.folder) return
+        val key = smbKey(host, entry)
+        if (key == activeKey && job?.isActive == true) return
+        stop()
+        activeKey = key
+        hasFirstFrame = false
+        videoWidth = 0
+        videoHeight = 0
+        val appCtx = context.applicationContext
+        job = scope.launch {
+            delay(650L)
+            val card = withContext(Dispatchers.IO) {
+                runCatching { SmbQueue.prepare(host, listOf(entry)).firstOrNull() }.getOrNull()
+            } ?: return@launch
+            if (!isActive || activeKey != key) return@launch
+            val session = resolvePlaybackSession(appCtx, card) ?: return@launch
+            playResolved(appCtx, key, session, isCoreSession = false)
+        }
+    }
 
     fun start(context: Context, card: MediaCard) {
         if (!canPreview(card)) return
@@ -68,61 +116,74 @@ internal object HoverPreviewManager {
         videoWidth = 0
         videoHeight = 0
         val appCtx = context.applicationContext
+        val isCore = card.source.id !in setOf("smb", "library", "quark", "hghub")
         job = scope.launch {
             // Dwell briefly so sweeping the ray across cards never triggers accidental previews.
             delay(650L)
-            val client = SpatialAppStore.client ?: return@launch
-            val session = withContext(Dispatchers.IO) {
-                runCatching {
-                    client.play(PlayRequest(source = card.source, id = card.id, extra = card.extra))
-                }.getOrNull()
-            } ?: return@launch
-
-            if (!isActive || activeKey != key) {
-                scope.launch(Dispatchers.IO) { runCatching { client.closePlay(session.sessionId) } }
-                return@launch
-            }
-
-            if (session.streamUrl.isBlank()) {
-                scope.launch(Dispatchers.IO) { runCatching { client.closePlay(session.sessionId) } }
-                return@launch
-            }
-
-            lastSessionId = session.sessionId
-            val exo = ensurePlayer(appCtx, key)
-            val okHttp = OkHttpClient.Builder()
-                .followRedirects(true)
-                .followSslRedirects(true)
-                .connectTimeout(12, TimeUnit.SECONDS)
-                .readTimeout(15, TimeUnit.SECONDS)
-                .build()
-            val dsFactory = OkHttpDataSource.Factory(okHttp).apply {
-                if (session.headers.isNotEmpty()) setDefaultRequestProperties(session.headers)
-            }
-            val msFactory = DefaultMediaSourceFactory(dsFactory)
-            val mimeType = when (session.streamType.lowercase()) {
-                "hls" -> MimeTypes.APPLICATION_M3U8
-                "dash" -> MimeTypes.APPLICATION_MPD
-                else -> if (session.streamUrl.contains(".m3u8", true)) MimeTypes.APPLICATION_M3U8 else null
-            }
-            val itemBuilder = MediaItem.Builder().setUri(session.streamUrl)
-            if (mimeType != null) itemBuilder.setMimeType(mimeType)
-            val videoSource = msFactory.createMediaSource(itemBuilder.build())
-            if (session.audioUrl.isNotBlank()) {
-                val audioSource = ProgressiveMediaSource.Factory(dsFactory)
-                    .createMediaSource(MediaItem.fromUri(session.audioUrl))
-                exo.setMediaSource(MergingMediaSource(videoSource, audioSource))
-            } else {
-                exo.setMediaSource(videoSource)
-            }
-            exo.volume = 0f
-            exo.repeatMode = Player.REPEAT_MODE_ONE
-            exo.prepare()
-            exo.playWhenReady = true
+            val session = resolvePlaybackSession(appCtx, card) ?: return@launch
+            playResolved(appCtx, key, session, isCoreSession = isCore)
         }
     }
 
-    private fun ensurePlayer(appCtx: Context, expectedKey: String): ExoPlayer {
+    private suspend fun playResolved(
+        appCtx: Context,
+        key: String,
+        session: PlaySession,
+        isCoreSession: Boolean,
+    ) {
+        val currentCoroutine = kotlinx.coroutines.currentCoroutineContext()
+        if (!currentCoroutine.isActive || activeKey != key) {
+            if (isCoreSession && session.sessionId.isNotBlank()) {
+                val client = SpatialAppStore.client
+                scope.launch(Dispatchers.IO) { runCatching { client?.closePlay(session.sessionId) } }
+            }
+            return
+        }
+
+        if (session.streamUrl.isBlank()) {
+            if (isCoreSession && session.sessionId.isNotBlank()) {
+                val client = SpatialAppStore.client
+                scope.launch(Dispatchers.IO) { runCatching { client?.closePlay(session.sessionId) } }
+            }
+            return
+        }
+
+        lastSessionId = session.sessionId
+        lastSessionIsCore = isCoreSession
+        val exo = ensurePlayer(appCtx)
+        val okHttp = OkHttpClient.Builder()
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .build()
+        val okHttpFactory = OkHttpDataSource.Factory(okHttp).apply {
+            if (session.headers.isNotEmpty()) setDefaultRequestProperties(session.headers)
+        }
+        val dsFactory = DefaultDataSource.Factory(appCtx, okHttpFactory)
+        val msFactory = DefaultMediaSourceFactory(dsFactory)
+        val mimeType = when (session.streamType.lowercase()) {
+            "hls" -> MimeTypes.APPLICATION_M3U8
+            "dash" -> MimeTypes.APPLICATION_MPD
+            else -> if (session.streamUrl.contains(".m3u8", true)) MimeTypes.APPLICATION_M3U8 else null
+        }
+        val itemBuilder = MediaItem.Builder().setUri(session.streamUrl)
+        if (mimeType != null) itemBuilder.setMimeType(mimeType)
+        val videoSource = msFactory.createMediaSource(itemBuilder.build())
+        if (session.audioUrl.isNotBlank()) {
+            val audioSource = ProgressiveMediaSource.Factory(dsFactory)
+                .createMediaSource(MediaItem.fromUri(session.audioUrl))
+            exo.setMediaSource(MergingMediaSource(videoSource, audioSource))
+        } else {
+            exo.setMediaSource(videoSource)
+        }
+        exo.volume = 0f
+        exo.repeatMode = Player.REPEAT_MODE_ONE
+        exo.prepare()
+        exo.playWhenReady = true
+    }
+
+    private fun ensurePlayer(appCtx: Context): ExoPlayer {
         val existing = player
         if (existing != null) {
             return existing
@@ -171,8 +232,10 @@ internal object HoverPreviewManager {
             }
         }
         val sid = lastSessionId
+        val wasCore = lastSessionIsCore
         lastSessionId = ""
-        if (sid.isNotBlank()) {
+        lastSessionIsCore = false
+        if (wasCore && sid.isNotBlank()) {
             val client = SpatialAppStore.client
             scope.launch(Dispatchers.IO) {
                 runCatching { client?.closePlay(sid) }
@@ -192,11 +255,10 @@ private fun applyCenterCrop(tv: TextureView, videoW: Int, videoH: Int) {
 }
 
 @Composable
-internal fun HoverPreviewSurface(
-    card: MediaCard,
+internal fun HoverPreviewSurfaceByKey(
+    key: String,
     modifier: Modifier = Modifier,
 ) {
-    val key = HoverPreviewManager.keyOf(card)
     if (HoverPreviewManager.activeKey != key) return
     val visibleAlpha = if (HoverPreviewManager.hasFirstFrame) 1f else 0f
     val vw = HoverPreviewManager.videoWidth
@@ -217,4 +279,12 @@ internal fun HoverPreviewSurface(
             applyCenterCrop(tv, vw, vh)
         },
     )
+}
+
+@Composable
+internal fun HoverPreviewSurface(
+    card: MediaCard,
+    modifier: Modifier = Modifier,
+) {
+    HoverPreviewSurfaceByKey(HoverPreviewManager.keyOf(card), modifier)
 }

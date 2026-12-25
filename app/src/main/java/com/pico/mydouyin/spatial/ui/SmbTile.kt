@@ -3,7 +3,10 @@ package com.pico.mydouyin.spatial.ui
 import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -12,8 +15,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.pico.mydouyin.spatial.R
+import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.Text
 import com.pico.mydouyin.spatial.player.SmbLocation
 import kotlinx.coroutines.*
@@ -157,8 +164,26 @@ internal fun SmbTile(
     entry:SmbLocation.Entry?=null,
     coverUrl:String?=null,
     coverAuth:String?=null,
+    isFavorite:Boolean?=null,
+    onToggleFavorite:(()->Unit)?=null,
     click:()->Unit
 ) {
+    val ctx=LocalContext.current
+    val video=entry?.folder==false
+    val previewKey=remember(host?.host,entry?.path,video) {
+        if(video && host!=null && entry!=null) HoverPreviewManager.smbKey(host,entry) else null
+    }
+    val hoverSource=remember { MutableInteractionSource() }
+    val isHovered by hoverSource.collectIsHoveredAsState()
+    LaunchedEffect(isHovered,previewKey) {
+        if(previewKey!=null && host!=null && entry!=null) {
+            if(isHovered) HoverPreviewManager.startSmb(ctx,host,entry)
+            else HoverPreviewManager.stopIfKey(previewKey)
+        }
+    }
+    DisposableEffect(previewKey) {
+        onDispose { if(previewKey!=null) HoverPreviewManager.stopIfKey(previewKey) }
+    }
     val cover by produceState<android.graphics.Bitmap?>(null,entry,coverUrl,coverAuth) {
         if(!coverUrl.isNullOrBlank()) {
             try { value=httpCover(coverUrl,coverAuth) }
@@ -175,8 +200,11 @@ internal fun SmbTile(
         }
     }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(GlassButton)
-        .clickable(onClick=click).padding(10.dp)) {
-        val video=entry?.folder==false
+        .hoverable(hoverSource)
+        .clickable(onClick={
+            if(previewKey!=null) HoverPreviewManager.stopIfKey(previewKey)
+            click()
+        }).padding(10.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f/9f).clip(RoundedCornerShape(12.dp))
             .background(if(video) Color(0xFF243650) else Color(0x42FFFFFF)),contentAlignment=Alignment.Center) {
             val bitmap=cover
@@ -195,6 +223,28 @@ internal fun SmbTile(
                         .background(Color(0xFFFFC556),RoundedCornerShape(7.dp)))
                     Box(Modifier.align(Alignment.BottomCenter).size(78.dp,39.dp)
                         .background(Color(0xFFFFDA80),RoundedCornerShape(7.dp)))
+                }
+            }
+            if(previewKey!=null && HoverPreviewManager.activeKey==previewKey) {
+                HoverPreviewSurfaceByKey(previewKey,Modifier.fillMaxSize())
+            }
+            if(isFavorite!=null && onToggleFavorite!=null) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x99101624))
+                        .clickable(onClick=onToggleFavorite),
+                    contentAlignment=Alignment.Center,
+                ) {
+                    Icon(
+                        painter=painterResource(R.drawable.ic_star),
+                        contentDescription=if(isFavorite) "取消收藏" else "收藏",
+                        tint=if(isFavorite) Color(0xFFFFD789) else Color(0xCCFFFFFF),
+                        modifier=Modifier.size(18.dp),
+                    )
                 }
             }
         }

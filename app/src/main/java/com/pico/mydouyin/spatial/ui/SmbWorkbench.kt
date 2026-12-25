@@ -11,12 +11,16 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.pico.mydouyin.spatial.R
 import com.pico.spatial.ui.design.*
 import com.pico.mydouyin.spatial.player.*
 import dev.margbug.mydouyin.tv.core.MediaCard
@@ -130,12 +134,27 @@ internal fun SmbWorkbench(refresh:Int,addFolder:(String)->Unit,onPlay:(MediaCard
                 }
             }
         } else {
-            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                if(path.isNotEmpty() && !busy) SourceChoice("加入资源库",true) { addFolder("smb://"+host.host+"/"+path) }
-                SourceChoice("更换服务器") { if(!busy) { places.save(null);server=null; entries=emptyList(); error=""; scanning=true } }
-                if(path!=host.root) SourceChoice("上一级") { browse(host,path.substringBeforeLast('/',"")) }
-                SourceChoice("刷新") { browse(host,path) }
-                Text(path.ifEmpty { "共享目录" },color=GlassInk,maxLines=1)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(GlassButton)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if(path!=host.root) SourceIconChoice(R.drawable.ic_ctrl_up,"上一级") { browse(host,path.substringBeforeLast('/',"")) }
+                SourceIconChoice(R.drawable.ic_refresh,"刷新") { browse(host,path) }
+                Text(
+                    text = path.ifEmpty { "共享目录" },
+                    style = PicoTheme.typography.bodyMedium,
+                    color = GlassInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                )
+                if(path.isNotEmpty() && !busy) SourceIconChoice(R.drawable.ic_ctrl_folder_add,"加入资源库",true) { addFolder("smb://"+host.host+"/"+path) }
+                SourceIconChoice(R.drawable.ic_ctrl_server,"更换服务器") { if(!busy) { places.save(null);server=null; entries=emptyList(); error=""; scanning=true } }
             }
         }
         if(host!=null && (busy || error.isNotEmpty())) Text(if(busy) "正在读取…" else error,color=GlassInk)
@@ -145,15 +164,19 @@ internal fun SmbWorkbench(refresh:Int,addFolder:(String)->Unit,onPlay:(MediaCard
             LazyVerticalGrid(state=grid, columns=GridCells.Adaptive(205.dp), modifier=Modifier.weight(1f).fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(12.dp), verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 items(entries,key={it.path}) { entry ->
                     val mark=FilePlace(host.host,listOf(host.root,if(entry.folder) entry.path else path),entry.name,if(entry.folder) "" else entry.path)
-                    Column {
-                    SmbTile(entry.name,if(entry.folder) "文件夹" else SmbProgress.label(context,smbIdentity(host.host,entry.path)) ?: entry.name.substringAfterLast('.').uppercase(),host,entry) {
+                    SmbTile(
+                        title = entry.name,
+                        detail = if(entry.folder) "文件夹" else SmbProgress.label(context,smbIdentity(host.host,entry.path)) ?: entry.name.substringAfterLast('.').uppercase(),
+                        host = host,
+                        entry = entry,
+                        isFavorite = mark in places.favorites,
+                        onToggleFavorite = { places.toggle(mark) },
+                    ) {
                         if(entry.folder) browse(host,entry.path)
                         else {
                             val cards=SmbQueue.prepare(host,entries)
                             onPlay(cards.first { it.title==entry.name },cards)
                         }
-                    }
-                    SourceChoice(if(mark in places.favorites) "★ 已收藏" else "☆ 收藏") { places.toggle(mark) }
                     }
                 }
             }

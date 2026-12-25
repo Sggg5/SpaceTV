@@ -126,9 +126,9 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
         }
     }
     var autoImmersive by remember { mutableStateOf(prefs.getBoolean("autoImmersive",true)) }
-    var enhance by remember { mutableStateOf(prefs.getInt("enhance",0).coerceIn(0,4)) }
-    var interpMode by remember { mutableStateOf(prefs.getInt("interpMode",if(prefs.getBoolean("interp",false)) 1 else 0).coerceIn(0,2)) }
-    val interp = interpMode != 0
+    var enhance by remember { mutableStateOf(prefs.getInt("enhance",0).let { if(it==4) 0 else it.coerceIn(0,3) }) }
+    var interpMode by remember { mutableStateOf(0) }
+    val interp = false
     var editingQuality by remember { mutableStateOf(false) }
     val useShader = mapColor || enhance != 0 || interp
     val recognized=probe.projection
@@ -388,22 +388,13 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                 } else if (editingDanmaku) {
                                     DanmakuOptions { editingDanmaku = false }
                                 } else if (editingQuality) {
-                                    Column(Modifier.padding(horizontal = 22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Column(Modifier.padding(horizontal = 22.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Text("超分", color = GlassInk)
-                                            listOf("关闭" to 0, "CAS 锐化" to 1, "SGSR 超分" to 2, "Anime4K" to 3, "AI 超分" to 4).forEach { (label, mode) ->
+                                            listOf("关闭" to 0, "CAS 锐化" to 1, "SGSR 超分" to 2, "Anime4K" to 3).forEach { (label, mode) ->
                                                 SourceChoice(label, enhance == mode) {
                                                     enhance = mode
                                                     prefs.edit().putInt("enhance", mode).apply()
-                                                }
-                                            }
-                                        }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Text("补帧", color = GlassInk)
-                                            listOf("关闭" to 0, "MEMC 2×" to 1, "RIFE AI" to 2).forEach { (label, mode) ->
-                                                SourceChoice(label, interpMode == mode) {
-                                                    interpMode = mode
-                                                    prefs.edit().putBoolean("interp", mode != 0).putInt("interpMode", mode).apply()
                                                 }
                                             }
                                             SourceChoice("完成", true) { editingQuality = false }
@@ -744,7 +735,14 @@ private fun PlayerTopBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SourceChoice("字幕 / 音轨", SpatialAppStore.playbackEngine.mediaTracks.embedded || SpatialAppStore.playbackEngine.smbCaptions.selected!=null || SpatialAppStore.playbackEngine.captions.mode != com.pico.mydouyin.spatial.player.CaptionMode.OFF, onCaptions)
+            SourceIconChoice(
+                R.drawable.ic_ctrl_subtitles,
+                "字幕 / 音轨",
+                SpatialAppStore.playbackEngine.mediaTracks.embedded ||
+                    SpatialAppStore.playbackEngine.smbCaptions.selected != null ||
+                    SpatialAppStore.playbackEngine.captions.mode != com.pico.mydouyin.spatial.player.CaptionMode.OFF,
+                onCaptions,
+            )
             if (actions.canLike) {
                 IconButton(
                     onClick = {
@@ -902,106 +900,61 @@ private fun PlaybackControls(
             }
 
             androidx.compose.foundation.layout.FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Button(
-                    onClick = {
-                        engine.cycleSpeed()
-                    },
-                    size = ButtonDefaults.Small,
-                ) {
-                    Text("${engine.playbackSpeed}x", color = GlassInk)
-                }
+                SourceChoice("${engine.playbackSpeed}x") { engine.cycleSpeed() }
 
                 if (session?.danmaku?.supported == true) {
-                    Button(
-                        onClick = {
-                            engine.toggleDanmaku()
-                        },
-                        size = ButtonDefaults.Small,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (engine.danmakuEnabled) GlassActive else GlassButton,
-                            contentColor = GlassInk,
-                        ),
-                    ) {
-                        Text(if (engine.danmakuEnabled) "弹幕开" else "弹幕关")
+                    Spacer(Modifier.width(1.dp).height(24.dp).align(Alignment.CenterVertically).background(GlassInk.copy(alpha = 0.18f)))
+                    SourceIconChoice(R.drawable.ic_ctrl_danmaku, if (engine.danmakuEnabled) "关闭弹幕" else "开启弹幕", engine.danmakuEnabled) {
+                        engine.toggleDanmaku()
                     }
-                    SourceChoice("弹幕设置") {
+                    SourceIconChoice(R.drawable.ic_ctrl_settings, "弹幕设置") {
                         onDanmakuOptions()
                     }
                 }
 
-                Button(
-                    onClick = onQualityOptions,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (qualityActive) GlassActive else GlassButton,
-                        contentColor = GlassInk,
-                    ),
-                    size = ButtonDefaults.Small,
-                ) { Text("画质", color = GlassInk) }
+                Spacer(Modifier.width(1.dp).height(24.dp).align(Alignment.CenterVertically).background(GlassInk.copy(alpha = 0.18f)))
+                SourceIconChoice(R.drawable.ic_ctrl_quality, "画质", qualityActive, onQualityOptions)
 
                 val popNav = LocalSpatialNavigator.current
                 val popCount = MiniPlayerManager.activeCount()
-                Button(
-                    onClick = { MiniPlayerManager.popOutCurrent(popNav) },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (popCount > 0) GlassActive else GlassButton,
-                        contentColor = GlassInk,
-                    ),
-                    size = ButtonDefaults.Small,
-                ) { Text(if (popCount > 0) "多开($popCount)" else "多开", color = GlassInk) }
-
-                Button(
-                    onClick = { onProjection(true) },
-                    colors = ButtonDefaults.buttonColors(containerColor = GlassButton, contentColor = GlassInk),
-                    size = ButtonDefaults.Small,
-                ) { Text("氛围影院", color = GlassInk) }
-
-                SourceChoice(if(sourceLayout.paired) sourceLayout.label else "片源格式",sourceLayout.paired,onFormat)
-                if(!sourceLayout.paired) Button(
-                    onClick = onStereo,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (stereo) GlassActive else GlassButton,
-                        contentColor = GlassInk,
-                    ),
-                    size = ButtonDefaults.Small,
-                ) { Text(when(route) { StereoRoute.PICO -> "PICO 3D"; StereoRoute.AI -> "AI 3D"; StereoRoute.FLAT -> if(stereo) "准备 3D" else "转 3D" }) }
-
-                Button(
-                    onClick = onToggleDrawer,
-                    colors = ButtonDefaults.buttonColors(containerColor = GlassButton, contentColor = GlassInk),
-                    size = ButtonDefaults.Small,
-                    leadingIcon = {
-                        Icon(
-                        tint = GlassInk,
-                            painter = painterResource(R.drawable.ic_comments),
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    },
-                ) {
-                    Text(if (SpatialAppStore.drawerAttached || SpatialAppStore.isDrawerWindowOpen) "收起副窗" else "评论/选集")
+                SourceIconChoice(R.drawable.ic_ctrl_pip, if (popCount > 0) "多开小窗($popCount)" else "多开小窗", popCount > 0) {
+                    MiniPlayerManager.popOutCurrent(popNav)
                 }
 
-                Button(
-                    onClick = onToggleCinema,
-                    size = ButtonDefaults.Small,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (SpatialAppStore.isCinemaStageOpen) GlassActive else GlassButton,
-                        contentColor = GlassInk,
-                    ),
-                    leadingIcon = {
-                        Icon(
-                        tint = GlassInk,
-                            painter = painterResource(R.drawable.ic_cinema),
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    },
-                ) {
-                    Text(if (SpatialAppStore.isCinemaStageOpen) "退出影院" else "影院暗场")
+                SourceIconChoice(R.drawable.ic_ctrl_ambient, "氛围影院") {
+                    onProjection(true)
                 }
+
+                SourceIconChoice(R.drawable.ic_ctrl_format, if (sourceLayout.paired) sourceLayout.label else "片源格式", sourceLayout.paired, onFormat)
+                if (!sourceLayout.paired) {
+                    SourceChoice(
+                        when (route) {
+                            StereoRoute.PICO -> "PICO 3D"
+                            StereoRoute.AI -> "AI 3D"
+                            StereoRoute.FLAT -> "3D"
+                        },
+                        stereo,
+                        onStereo,
+                    )
+                }
+
+                Spacer(Modifier.width(1.dp).height(24.dp).align(Alignment.CenterVertically).background(GlassInk.copy(alpha = 0.18f)))
+                SourceIconChoice(
+                    R.drawable.ic_comments,
+                    if (SpatialAppStore.drawerAttached || SpatialAppStore.isDrawerWindowOpen) "收起副窗" else "评论/选集",
+                    SpatialAppStore.drawerAttached || SpatialAppStore.isDrawerWindowOpen,
+                    onToggleDrawer,
+                )
+
+                SourceIconChoice(
+                    R.drawable.ic_cinema,
+                    if (SpatialAppStore.isCinemaStageOpen) "退出影院" else "影院暗场",
+                    SpatialAppStore.isCinemaStageOpen,
+                    onToggleCinema,
+                )
             }
         }
     }

@@ -123,8 +123,8 @@ internal fun ProjectionScreen() {
     val video=remember { Entity() }
     val prefs=LocalContext.current.getSharedPreferences("projection",android.content.Context.MODE_PRIVATE)
     LaunchedEffect(key,source,view.projection) {
-        val savedEnhance=prefs.getInt("enhance",1).coerceIn(0,4)
-        val savedInterpMode=prefs.getInt("interpMode",if(prefs.getBoolean("interp",false)) 1 else 0).coerceIn(0,2)
+        val savedEnhance=prefs.getInt("enhance",1).let { if(it==4) 0 else it.coerceIn(0,3) }
+        val savedInterpMode=0
         val savedGlow=if(view.projection==Projection.CINEMA) prefs.getFloat("glow",.85f) else view.eyes.glow
         val savedGlowStyle=prefs.getInt("glowStyle",0).coerceIn(0,4)
         val savedAiDepth=prefs.getFloat("aiDepth",1.0f).coerceIn(.25f,2.5f)
@@ -351,17 +351,24 @@ internal fun ProjectionScreen() {
     // dismissed, returning to the library window instead of resuming the video in a 2D window.
     // Minimized windows can only be restored/closed while the stage is still alive (the SDK throws
     // "There is no stage open" after closeStage()), so everything happens before closeStage() runs.
-    val exit:()->Unit={
+        val exit:()->Unit={
         if(exiting.compareAndSet(false,true)) {
             engine.sourceProbe.entryHandled=true
-            val dismissed=hidden.filter { it.first!=Store.DISCOVERY_WINDOW_ID }
+            val keepIds=setOf(Store.DISCOVERY_WINDOW_ID)+MiniPlayerManager.SLOTS
+            val dismissed=hidden.filter { it.first !in keepIds }
+            val restoreOnly=hidden.filter { it.first in MiniPlayerManager.SLOTS }
             hidden.clear()
             Store.stopPlayback()
             Store.launchApp {
-                // The library window comes back; player / drawer windows are restored then closed
+                // The library window and popped-out mini players come back; player / drawer windows are restored then closed
                 // (closing works after restore) so they never reappear with a dead session.
                 val discoveryOk=runCatching { nav.restoreWindowContainer(Store.DISCOVERY_WINDOW_ID,null) }.getOrDefault(false)
                 android.util.Log.i("Projection","Restore window ${Store.DISCOVERY_WINDOW_ID}/null -> $discoveryOk")
+                restoreOnly.forEach { (id,tag) ->
+                    val restored=runCatching { nav.restoreWindowContainer(id,tag) }.getOrDefault(false)
+                    android.util.Log.i("Projection","Restore popout $id/$tag -> $restored")
+                }
+                MiniPlayerManager.resumeAfterImmersive()
                 dismissed.forEach { (id,tag) ->
                     val restored=runCatching { nav.restoreWindowContainer(id,tag) }.getOrDefault(false)
                     android.util.Log.i("Projection","Restore window $id/$tag -> $restored")
@@ -405,11 +412,14 @@ internal fun ProjectionScreen() {
         hide(Store.DISCOVERY_WINDOW_ID,null)
         if(Store.isDrawerWindowOpen) hide(Store.DRAWER_WINDOW_ID,Store.DRAWER_WINDOW_TAG)
         hide(Store.PLAYER_WINDOW_ID,Store.PLAYER_WINDOW_TAG)
+        MiniPlayerManager.pauseAllForImmersive()
+        MiniPlayerManager.activeSlotIds().forEach { slotId -> hide(slotId,slotId) }
         onDispose {
             engine.attachProjection(null)
             displayed.clear()
             // Best-effort for a stage torn down without exit() (system close, activity destroy).
             restoreHiddenWindows()
+            MiniPlayerManager.resumeAfterImmersive()
             engine.sourceProbe.entryHandled=true
             ProjectionStage.currentPanels=null
             ProjectionStage.requestExit=null
@@ -737,16 +747,8 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                 Text("解码分辨率  ${engine.videoWidth} × ${engine.videoHeight} · ${engine.videoColor.label}",color=GlassSecondary)
                 Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
                     Text("超分",color=GlassInk)
-                    listOf("关闭" to 0,"CAS 锐化" to 1,"SGSR 超分" to 2,"Anime4K" to 3,"AI 超分" to 4).forEach { (label,mode) ->
+                    listOf("关闭" to 0,"CAS 锐化" to 1,"SGSR 超分" to 2,"Anime4K" to 3).forEach { (label,mode) ->
                         SourceChoice(label,v.eyes.enhance==mode) { set(v.copy(eyes=v.eyes.copy(enhance=mode))) }
-                    }
-                }
-                Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Text("补帧",color=GlassInk)
-                    listOf("关闭" to 0,"MEMC 2×" to 1,"RIFE AI" to 2).forEach { (label,mode) ->
-                        SourceChoice(label,v.eyes.interpMode==mode) {
-                            set(v.copy(eyes=v.eyes.copy(interp=mode!=0,interpMode=mode)))
-                        }
                     }
                     SourceChoice("完成",true) { menu="" }
                 }
