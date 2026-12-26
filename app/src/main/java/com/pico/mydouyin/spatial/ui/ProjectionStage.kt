@@ -182,8 +182,9 @@ internal fun ProjectionScreen() {
     val sides=remember { CinemaPanels().apply { conversion=prefs.getBoolean("convert3d",false) } }
     // Keep the user's 2D-to-3D conversion toggle persistent across videos and sessions.
     val convert=sides.conversion
+    val disallowConvert3d=maxOf(width,height)>=5120 || view.projection in setOf(Projection.HALF,Projection.FULL,Projection.FISH)
     var nativeFailed by remember(source,convert) { mutableStateOf(false) }
-    val route=stereoRoute(frame!=null && convert && view.packing==Packing.MONO && view.eyes.alphaMode==0,nativeFailed,width,height)
+    val route=stereoRoute(frame!=null && convert && !disallowConvert3d && view.packing==Packing.MONO && view.eyes.alphaMode==0,nativeFailed,width,height)
     val cinemaEyes=if(frame!=null && (route!=StereoRoute.FLAT || view.packing!=Packing.MONO)) 2 else 1
     val displayMode=if(cinemaEyes==2) Packing.SBS.mode else view.packing.mode
     var colorUnavailable by remember(source) { mutableStateOf(false) }
@@ -524,8 +525,10 @@ internal fun ProjectionScreen() {
                 ProjectionPanelTheme(frame!=null) {
                     ProjectionControls(sides,placement,::place,route,strength,{ packing,enable ->
                         manualPacking=true
-                        sides.conversion=enable
-                        prefs.edit().putBoolean("convert3d",enable).putString("cinemaPacking",packing.name).apply()
+                        val allowEnable=enable && !disallowConvert3d
+                        if(enable && disallowConvert3d) Store.showToast("8K / VR180 视频不支持转 3D")
+                        sides.conversion=allowEnable
+                        prefs.edit().putBoolean("convert3d",allowEnable).putString("cinemaPacking",packing.name).apply()
                         view=view.copy(packing=packing,eyes=EyeCorrection(glow=view.eyes.glow,enhance=view.eyes.enhance,interp=view.eyes.interp,interpMode=view.eyes.interpMode))
                     },view,{
                         if(it.projection==Projection.CINEMA && it.eyes.glow!=view.eyes.glow && view.projection==Projection.CINEMA)
@@ -837,7 +840,9 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                 Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
                     if(v.projection==Projection.CINEMA) {
                         SourceChoice("普通 2D",route==StereoRoute.FLAT && v.packing==Packing.MONO) { choose3D(Packing.MONO,false) }
-                        SourceChoice("转 3D",route!=StereoRoute.FLAT) { choose3D(Packing.MONO,true) }
+                        if(maxOf(engine.videoWidth,engine.videoHeight)<5120) {
+                            SourceChoice("转 3D",route!=StereoRoute.FLAT) { choose3D(Packing.MONO,true) }
+                        }
                         SourceChoice("左右 3D",v.packing==Packing.SBS) { choose3D(Packing.SBS,false) }
                         SourceChoice("上下 3D",v.packing==Packing.TB) { choose3D(Packing.TB,false) }
                     } else Packing.entries.forEach { p -> SourceChoice(p.label,v.packing==p) { set(v.copy(packing=p,eyes=EyeCorrection(glow=v.eyes.glow,glowStyle=v.eyes.glowStyle,sharp=v.eyes.sharp,enhance=v.eyes.enhance,interp=v.eyes.interp,interpMode=v.eyes.interpMode,aiDepth=v.eyes.aiDepth,fitOutlines=v.eyes.fitOutlines,autoCrop=v.eyes.autoCrop))) } }

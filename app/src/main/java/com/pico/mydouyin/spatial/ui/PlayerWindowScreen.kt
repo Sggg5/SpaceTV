@@ -101,7 +101,9 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
     val probe=engine.sourceProbe
     val layout=probe.layout(engine.videoWidth,engine.videoHeight)
     var convert by remember(probe) { mutableStateOf(false) }
-    val stereo=convert && !layout.paired
+    val disallowConvert3d = maxOf(engine.videoWidth, engine.videoHeight) >= 5120 ||
+        probe.projection?.projection in setOf(Projection.HALF, Projection.FULL, Projection.FISH)
+    val stereo = convert && !layout.paired && !disallowConvert3d
     var editingFormat by remember(probe) { mutableStateOf(false) }
     var nativeFailed by remember(stereo) { mutableStateOf(false) }
     val route=stereoRoute(stereo,nativeFailed,engine.videoWidth,engine.videoHeight)
@@ -423,8 +425,16 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                     strength = strength,
                                     route = route,
                                     sourceLayout = layout,
+                                    canConvert3d = !layout.paired && !disallowConvert3d,
                                     onFormat = { options=false; editingFormat=true },
-                                    onStereo = { convert = !convert },
+                                    onStereo = {
+                                        if (disallowConvert3d) {
+                                            convert = false
+                                            SpatialAppStore.showToast("8K / VR180 视频不支持转 3D")
+                                        } else {
+                                            convert = !convert
+                                        }
+                                    },
                                     onProjection = { cinema ->
                                         probe.entryHandled=true
                                         convert = false
@@ -787,6 +797,7 @@ private fun PlaybackControls(
     route: StereoRoute,
     strength: PicoStrengthControl,
     sourceLayout: StereoLayout,
+    canConvert3d: Boolean = !sourceLayout.paired,
     onFormat: () -> Unit,
     onStereo: () -> Unit,
     onProjection: (Boolean) -> Unit,
@@ -929,7 +940,7 @@ private fun PlaybackControls(
                 }
 
                 SourceIconChoice(R.drawable.ic_ctrl_format, if (sourceLayout.paired) sourceLayout.label else "片源格式", sourceLayout.paired, onFormat)
-                if (!sourceLayout.paired) {
+                if (canConvert3d) {
                     SourceChoice(
                         when (route) {
                             StereoRoute.PICO -> "PICO 3D"

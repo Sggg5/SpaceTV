@@ -4,6 +4,8 @@ internal enum class StereoRoute { FLAT, PICO, AI }
 
 internal fun stereoRoute(enabled:Boolean, nativeFailed:Boolean, width:Int, height:Int):StereoRoute = when {
     !enabled -> StereoRoute.FLAT
+    // 8K / ultra-high-res streams must never enter 2D-to-3D conversion.
+    maxOf(width,height)>=5120 -> StereoRoute.FLAT
     nativeFailed -> StereoRoute.AI
     // Keep a decoder surface while waiting for the format of a new clip.
     width<=0 || height<=0 -> StereoRoute.FLAT
