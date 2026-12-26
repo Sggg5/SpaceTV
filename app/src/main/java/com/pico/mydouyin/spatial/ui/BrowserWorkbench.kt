@@ -744,11 +744,6 @@ internal fun BrowserWorkbench(
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("空间浏览器", color = GlassInk)
-                Text(
-                    "输入任意网页地址即可浏览；播放网页视频或打开 DeoVR 等 VR 网站时，顶部会出现「VR 模式 / 小窗播放」按钮（WebView 不支持 WebXR 网页内直接进 VR，请使用顶部「VR 模式」或 DeoVR 的 VR 链接切入原生 VR180/VR360 影院）。",
-                    color = GlassSecondary
-                )
                 Text("常用网站", color = GlassInk)
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
@@ -759,9 +754,7 @@ internal fun BrowserWorkbench(
                         SourceChoice(name) { navigate(url) }
                     }
                 }
-                if (bookmarks.isEmpty()) {
-                    Text("暂无书签。打开网页后点上方「收藏」即可保存到这里。", color = GlassSecondary)
-                } else {
+                if (bookmarks.isNotEmpty()) {
                     Text("我的书签", color = GlassInk)
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(bookmarks, key = { it.url }) { bm ->

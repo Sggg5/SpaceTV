@@ -170,10 +170,10 @@ internal class LiveCaptions(
             return
         }
         val main=player ?: return
-        resume=resume || main.playWhenReady
-        if(resume) main.pause()
-        status="正在预生成字幕…"
-        deadline=android.os.SystemClock.elapsedRealtime()+16000
+        // Non-blocking: never pause the video while waiting for subtitles to be generated.
+        resume=false
+        status=""
+        deadline=0L
         val audio=Channel<SpeechChunk>(Channel.UNLIMITED)
         val start=cursor
         val renderer=CaptionReader(context,start,{cursor+19000}) { audio.trySend(it) }
@@ -228,14 +228,6 @@ internal class LiveCaptions(
         if(reader==null) return
         val limit=cues.firstOrNull { it.pending }?.start ?: readyUntil
         aheadMs=(limit-position).coerceAtLeast(0)
-        if(resume) {
-            val expired=android.os.SystemClock.elapsedRealtime()>=deadline
-            if(!expired && aheadMs<15000 && !(complete && cues.none { it.pending })) {
-                status="预生成字幕  ${aheadMs/1000} / 15 秒"
-                return
-            }
-            resumeIfNeeded()
-        }
         cues.removeAll { it.end<position-2000 }
         val cue=cues.firstOrNull { position>=it.start && position<it.end }
         status=if(cue?.failed==true) "翻译暂不可用，显示原文" else ""
