@@ -64,8 +64,8 @@ internal fun projectionHint(name:String):ViewSpec {
 // The video material splits the packed texture per eye. Each mesh uses a full eye's UVs.
 internal fun projectionModel(v:ViewSpec,aspect:Float,frame:CinemaFrame?=null):MeshModel {
     if(v.projection==Projection.CINEMA) return cinemaModel(v,frame ?: CinemaFrame.fit(1920,1080,aspect))
-    val cols=if(v.projection==Projection.FULL) 256 else 144
-    val rows=120
+    val cols=if(v.projection==Projection.FULL) 96 else 72
+    val rows=48
     val points=ArrayList<Vector3>()
     val normals=ArrayList<Vector3>()
     val uv=ArrayList<Vector2>()

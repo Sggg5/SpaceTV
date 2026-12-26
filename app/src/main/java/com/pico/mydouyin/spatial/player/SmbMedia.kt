@@ -36,6 +36,8 @@ internal class SmbLocation(address:String) {
         setProperty("jcifs.client.responseTimeout","12000")
         setProperty("jcifs.client.dfs.disabled","true")
         setProperty("jcifs.resolveOrder","DNS")
+        setProperty("jcifs.smb.client.rcv_buf_size","1048576")
+        setProperty("jcifs.smb.client.transaction_buf_size","1048576")
     }))
     fun file(ctx:BaseContext,path:String):SmbFile {
         val credentials=accounts[host.lowercase()]
@@ -128,7 +130,7 @@ internal class SmbSource(private val server:SmbLocation?,private val path:String
     private var uri:Uri?=null
     private var offset=0L
     private var remaining=0L
-    private val buffer=ByteArray(60*1024)
+    private val buffer=ByteArray(1024*1024)
     private var index=0
     private var limit=0
 

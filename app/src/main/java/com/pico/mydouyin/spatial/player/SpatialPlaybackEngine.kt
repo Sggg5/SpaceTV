@@ -122,7 +122,9 @@ class SpatialPlaybackEngine(
     private fun ensurePlayer(): ExoPlayer {
         player?.let { return it }
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(2500, 30_000, 1000, 2000)
+            .setBufferDurationsMs(4000, 30_000, 1500, 2500)
+            .setTargetBufferBytes(96 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build()
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -131,6 +133,8 @@ class SpatialPlaybackEngine(
 
         val renderersFactory = androidx.media3.exoplayer.DefaultRenderersFactory(context)
             .setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            .setEnableDecoderFallback(true)
+            .forceEnableMediaCodecAsynchronousQueueing()
         val exo = ExoPlayer.Builder(context, renderersFactory)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, true)

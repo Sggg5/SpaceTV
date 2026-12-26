@@ -68,6 +68,16 @@ internal class StereoProbe(private val title:String) {
                     else -> StereoMatch.UNSURE
                 }
                 if(tracks!=StereoMatch.UNSURE) vote=tracks
+                // Skip expensive PixelCopy GPU readbacks when container metadata or title already defines format + stereo layout.
+                if(declared!=null && tracks!=StereoMatch.UNSURE) {
+                    projection=declared.copy(eyes=tracks)
+                    return
+                }
+                if(named!=null && named.eyes!=StereoMatch.UNSURE) {
+                    projection=named
+                    vote=named.eyes
+                    return
+                }
             }
             samples++
             val surface=source()?.takeIf { it.isValid }

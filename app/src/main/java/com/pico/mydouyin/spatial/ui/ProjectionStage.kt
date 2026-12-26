@@ -189,9 +189,10 @@ internal fun ProjectionScreen() {
     var colorUnavailable by remember(source) { mutableStateOf(false) }
     val mapColor=engine.videoColor.shader!=0 && !colorUnavailable
     val isUltraHighRes=frame==null && maxOf(width,height)>=5120
-    val autoCasOnly=isUltraHighRes && view.eyes.enhance==1 && view.eyes.alphaMode==0
-    val needsShader=view.eyes.horizontal!=0 || view.eyes.vertical!=0 || view.eyes.sharp || view.eyes.flat || view.eyes.swap || (view.eyes.enhance!=0 && !autoCasOnly) || view.eyes.interp || view.eyes.interpMode!=0 || view.eyes.alphaMode!=0
-    val packedMode=if(route!=StereoRoute.FLAT) 9 else if(frame!=null) when(view.packing) { Packing.MONO->8; Packing.SBS->9; Packing.TB->10 } else if(!needsShader) (if(mapColor) 11 else 0) else when(view.packing) {
+    val applyEnhance=view.eyes.enhance!=0 && !isUltraHighRes
+    val applyMapColor=mapColor && !isUltraHighRes
+    val needsShader=view.eyes.horizontal!=0 || view.eyes.vertical!=0 || view.eyes.sharp || view.eyes.flat || view.eyes.swap || applyEnhance || view.eyes.interp || view.eyes.interpMode!=0 || view.eyes.alphaMode!=0
+    val packedMode=if(route!=StereoRoute.FLAT) 9 else if(frame!=null) when(view.packing) { Packing.MONO->8; Packing.SBS->9; Packing.TB->10 } else if(!needsShader) (if(applyMapColor) 11 else 0) else when(view.packing) {
         Packing.SBS -> 3
         Packing.TB -> 4
         Packing.MONO -> 5
@@ -627,7 +628,9 @@ internal fun ProjectionScreen() {
             sides.presented=route
             android.util.Log.i("Projection","Presented $route $displayMode")
         }
-        val scale=minOf(1.0,8192.0/maxOf(width,height),kotlin.math.sqrt(33554432.0/width/height))
+        val maxDim=if(packedMode==0) 8192.0 else 4096.0
+        val maxPixels=if(packedMode==0) 33554432.0 else 8388608.0
+        val scale=minOf(1.0,maxDim/maxOf(width,height),kotlin.math.sqrt(maxPixels/width/height))
         val target=runCatching {
             if(frame!=null) SurfaceRenderTexture(frame.width*cinemaEyes,frame.totalHeight,maxBufferCount=3)
             else SurfaceRenderTexture((width*scale).toInt().coerceAtLeast(64),(height*scale).toInt().coerceAtLeast(64),maxBufferCount=3)
