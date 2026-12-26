@@ -15,11 +15,11 @@ import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.defaultColorScheme
 
 // The system window material provides blur. This tint keeps text readable in dark scenes.
-private val LightTint = Color(0xC9F4F7FB)
-private val LightInk = Color.Black
-private val LightSecondary = Color(0xFF404853)
-private val LightActive = Color(0xFFB6DBFF)
-private val LightButton = Color(0x99FFFFFF)
+private val LightTint = Color(0xD4E3E6EB)
+private val LightInk = Color(0xFF14171F)
+private val LightSecondary = Color(0xFF5D6472)
+private val LightActive = Color(0x2814171F)
+private val LightButton = Color(0x8AFFFFFF)
 
 private val glassColors = defaultColorScheme(
     labelPrimary = LightInk,
@@ -29,7 +29,7 @@ private val glassColors = defaultColorScheme(
     fillPrimary = LightButton,
     fillSecondary = Color(0x660F2030).copy(alpha = 0.09f),
     fillTertiary = Color(0x100E2032),
-    interaction = Color(0xFF0065B8),
+    interaction = Color(0xFF1D2129),
     dividerLine = Color(0x25112030),
 )
 
@@ -42,21 +42,24 @@ internal fun GlassTheme(content: @Composable () -> Unit) {
 }
 
 private val cinema = staticCompositionLocalOf { false }
-private val darkInk = Color(0xFFE3E9F1)
-private val darkSecondary = Color(0xFFB9C5D2)
-private val darkButton = Color(0x29FFFFFF)
+private val darkInk = Color(0xFFF3F6FA)
+private val darkSecondary = Color(0xFF9BA5B5)
+private val darkButton = Color(0x24FFFFFF)
 private val darkColors = defaultColorScheme(
     labelPrimary = darkInk, labelSecondary = darkSecondary,
-    labelTertiary = darkSecondary, labelQuaternary = Color(0xFF9DAAB9),
+    labelTertiary = darkSecondary, labelQuaternary = Color(0xFF8C97A8),
     fillPrimary = darkButton, fillSecondary = Color(0x16FFFFFF),
-    fillTertiary = Color(0x0FFFFFFF), interaction = Color(0xFF9ACDFF),
+    fillTertiary = Color(0x0FFFFFFF), interaction = Color(0xFFF3F6FA),
     dividerLine = Color(0x26FFFFFF),
 )
-internal val GlassTint: Color @Composable get() = if(cinema.current) Color(0xAE11151D) else LightTint
+internal val GlassTint: Color @Composable get() = if(cinema.current) Color(0xD8151922) else LightTint
 internal val GlassInk: Color @Composable get() = if(cinema.current) darkInk else LightInk
 internal val GlassSecondary: Color @Composable get() = if(cinema.current) darkSecondary else LightSecondary
-internal val GlassActive: Color @Composable get() = if(cinema.current) Color(0xD3406387) else LightActive
+internal val GlassActive: Color @Composable get() = if(cinema.current) Color(0x3EFFFFFF) else LightActive
 internal val GlassButton: Color @Composable get() = if(cinema.current) darkButton else LightButton
+internal val TabBarPillBg: Color @Composable get() = if(cinema.current) Color(0xDC1C2029) else Color(0xE0EBEEF3)
+internal val TabBarActiveBg: Color @Composable get() = if(cinema.current) Color(0xFFF3F6FA) else Color(0xFF1D2129)
+internal val TabBarActiveInk: Color @Composable get() = if(cinema.current) Color(0xFF14171F) else Color.White
 
 @Composable
 internal fun CinemaGlassTheme(content: @Composable () -> Unit) {

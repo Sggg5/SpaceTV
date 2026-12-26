@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -63,8 +64,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.pico.mydouyin.spatial.R
 import com.pico.mydouyin.spatial.state.CoreState
 import com.pico.mydouyin.spatial.state.MineSection
@@ -120,19 +123,19 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxSize()
             .background(GlassTint)
-            .padding(24.dp),
+            .padding(horizontal = 28.dp, vertical = 22.dp),
     ) {
-        // Themed outer floating Spatial TabBar (matches Day & Night Mode window tint)
+        // High-contrast floating Spatial TabBar dock matching PICO system TV.
         Augment(
             anchor = NormalizedPoint3D.TopFront,
             alignment = AugmentContentAlignment.BottomCenter,
-            offset = DpOffset3D(0.dp, (-24).dp, 0.dp),
+            offset = DpOffset3D(0.dp, (-22).dp, 0.dp),
             followViewpoints = setOf(ViewPoint.Front, ViewPoint.Left),
-            cornerRadius = 44.dp,
+            cornerRadius = 38.dp,
         ) {
             GlassTheme {
                 val dark = SpatialAppStore.nightMode
-                val barShape = RoundedCornerShape(44.dp)
+                val barShape = RoundedCornerShape(38.dp)
                 val barHover = remember { MutableInteractionSource() }
                 val expanded by barHover.collectIsHoveredAsState()
                 val labelProgress by animateFloatAsState(
@@ -142,26 +145,27 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
                 )
                 Row(
                     modifier = Modifier
-                        .height(88.dp)
+                        .height(76.dp)
                         .clip(barShape)
-                        .background(GlassTint)
+                        .background(TabBarPillBg)
                         .then(
-                            if (dark) Modifier.border(1.dp, Color(0x30FFFFFF), barShape)
-                            else Modifier.border(1.dp, Color(0x1F000000), barShape)
+                            if (dark) Modifier.border(1.dp, Color(0x2EFFFFFF), barShape)
+                            else Modifier.border(1.dp, Color(0x16000000), barShape)
                         )
                         .hoverable(barHover)
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    PrimaryTab.entries.filterNot { it == PrimaryTab.SEARCH }.forEach { tab ->
+                    PrimaryTab.entries.forEach { tab ->
                         val active = selectedTab == tab
+                        val itemTint = if (active) TabBarActiveInk else GlassInk
                         Box(
                             modifier = Modifier
-                                .widthIn(min = 74.dp)
-                                .height(70.dp)
-                                .clip(RoundedCornerShape(28.dp))
-                                .background(if (active) GlassActive else Color.Transparent)
+                                .widthIn(min = 66.dp)
+                                .height(60.dp)
+                                .clip(RoundedCornerShape(30.dp))
+                                .background(if (active) TabBarActiveBg else Color.Transparent)
                                 .spatialHoverEffect()
                                 .clickable { SpatialAppStore.selectPrimaryTab(tab) }
                                 .padding(horizontal = 12.dp),
@@ -169,23 +173,23 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
                         ) {
                             Icon(
                                 painter = painterResource(tabIconRes(tab)),
-                                tint = GlassInk,
+                                tint = itemTint,
                                 contentDescription = tab.title,
                                 modifier = Modifier
-                                    .size(28.dp)
+                                    .size(24.dp)
                                     .graphicsLayer {
-                                        translationY = -10.dp.toPx() * labelProgress
+                                        translationY = -8.dp.toPx() * labelProgress
                                     },
                             )
                             Text(
                                 text = tab.title,
                                 style = PicoTheme.typography.labelSmall,
-                                color = GlassInk,
+                                color = itemTint,
                                 maxLines = 1,
                                 softWrap = false,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
-                                    .padding(bottom = 6.dp)
+                                    .padding(bottom = 5.dp)
                                     .graphicsLayer {
                                         alpha = labelProgress
                                         translationY = (1f - labelProgress) * 4.dp.toPx()
@@ -314,6 +318,39 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun EditorialTabItem(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .spatialHoverEffect()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = label,
+            fontSize = if (active) 16.sp else 15.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (active) GlassInk else GlassSecondary.copy(alpha = 0.80f),
+            maxLines = 1,
+            softWrap = false,
+        )
+        Box(
+            modifier = Modifier
+                .width(20.dp)
+                .height(3.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(if (active) GlassInk else Color.Transparent),
+        )
+    }
+}
+
+@Composable
 private fun DiscoveryHeader(
     selectedTab: PrimaryTab,
     sourcePage: String,
@@ -358,18 +395,23 @@ private fun DiscoveryHeader(
                 PrimaryTab.SMB -> {
                     LazyRow(
                         modifier = Modifier.weight(1f, fill = false),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        contentPadding = PaddingValues(end = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(22.dp),
+                        contentPadding = PaddingValues(end = 12.dp),
                     ) {
                         items(LIBRARY_TABS) { name ->
-                            SourceChoice(name, libraryTab == name) { onSelectLibraryTab(name) }
+                            EditorialTabItem(name, libraryTab == name) { onSelectLibraryTab(name) }
                         }
                     }
                 }
                 else -> {
                     if (selectedTab == PrimaryTab.TVBOX) {
-                        SourceChoice("TVBox", sourcePage == "TVBox") { onSelectSourcePage("TVBox") }
-                        SourceChoice("HGhub", sourcePage == "HGhub") { onSelectSourcePage("HGhub") }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(22.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            EditorialTabItem("TVBox", sourcePage == "TVBox") { onSelectSourcePage("TVBox") }
+                            EditorialTabItem("HGhub", sourcePage == "HGhub") { onSelectSourcePage("HGhub") }
+                        }
                     }
                     val showChannels = selectedTab.mode != null &&
                         !(selectedTab == PrimaryTab.TVBOX && sourcePage == "HGhub") &&
@@ -377,11 +419,11 @@ private fun DiscoveryHeader(
                     if (showChannels) {
                         LazyRow(
                             modifier = Modifier.weight(1f, fill = false),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            contentPadding = PaddingValues(end = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(22.dp),
+                            contentPadding = PaddingValues(start = if (selectedTab == PrimaryTab.TVBOX) 10.dp else 0.dp, end = 12.dp),
                         ) {
                             items(channels, key = { it.id }) { ch ->
-                                SourceChoice(ch.title, selectedChannel?.id == ch.id) {
+                                EditorialTabItem(ch.title, selectedChannel?.id == ch.id) {
                                     SpatialAppStore.selectChannel(ch)
                                 }
                             }
@@ -420,13 +462,6 @@ private fun DiscoveryHeader(
                     painter = painterResource(if (SpatialAppStore.nightMode) R.drawable.ic_ctrl_sun else R.drawable.ic_ctrl_moon),
                     contentDescription = if (SpatialAppStore.nightMode) "切到日间模式" else "切到夜间模式",
                     tint = GlassInk,
-                )
-            }
-            IconButton(onClick = { SpatialAppStore.selectPrimaryTab(PrimaryTab.SEARCH) }, size = IconButtonDefaults.Small) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_tab_search),
-                    contentDescription = "搜索",
-                    tint = if (selectedTab == PrimaryTab.SEARCH) (if (SpatialAppStore.nightMode) Color(0xFF9ACDFF) else Color(0xFF00569B)) else GlassInk,
                 )
             }
             IconButton(onClick = onRefresh, size = IconButtonDefaults.Small) {
@@ -557,14 +592,36 @@ internal fun ModeFeedWorkbench(compact:Boolean=false,
                 }
         }
 
+        val showHero = !compact && allItems.size >= 5 && shelves.isEmpty()
+        val gridItems = if (showHero) allItems.drop(5) else allItems
+
         LazyVerticalStaggeredGrid(
             state = gridState,
             columns = StaggeredGridCells.Fixed(cols),
             modifier = Modifier.fillMaxSize(),
-            verticalItemSpacing = 18.dp,
+            verticalItemSpacing = 20.dp,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp),
         ) {
+            if (showHero) {
+                item(key = "bento-hero", span = StaggeredGridItemSpan.FullLine) {
+                    BentoHeroSection(
+                        featured = allItems.take(5),
+                        allItems = allItems,
+                        onPlay = onPlay,
+                    )
+                }
+                item(key = "bento-heading", span = StaggeredGridItemSpan.FullLine) {
+                    Text(
+                        text = selectedChannel?.title?.takeIf { it.isNotBlank() } ?: "精选推荐",
+                        style = PicoTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = GlassInk,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            }
+
             if (shelves.isNotEmpty()) {
                 shelves.forEach { shelf ->
                     item(key = "shelf-${shelf.id}", span = StaggeredGridItemSpan.FullLine) {
@@ -572,13 +629,14 @@ internal fun ModeFeedWorkbench(compact:Boolean=false,
                             Text(
                                 text = shelf.title,
                                 style = PicoTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
                                 color = GlassInk,
                             )
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                 items(shelf.items, key = { "${shelf.id}-${it.source.id}-${it.id}" }) { card ->
                                     MediaCardTile(
                                         card = card,
-                                        modifier = Modifier.width(if (mode.vertical) 190.dp else 250.dp),
+                                        modifier = Modifier.width(if (mode.vertical) 190.dp else 256.dp),
                                         onClick = { onPlay(card, shelf.items) },
                                     )
                                 }
@@ -588,8 +646,8 @@ internal fun ModeFeedWorkbench(compact:Boolean=false,
                 }
             }
 
-            if (allItems.isNotEmpty()) {
-                staggeredItems(allItems, key = { "${it.source.id}-${it.id}" }) { card ->
+            if (gridItems.isNotEmpty()) {
+                staggeredItems(gridItems, key = { "${it.source.id}-${it.id}" }) { card ->
                     MediaCardTile(
                         card = card,
                         modifier = Modifier.fillMaxWidth(),
@@ -1002,12 +1060,205 @@ internal fun MineWorkbench(compact:Boolean=false,
 
 private val DurationBadgeRegex = Regex("""^\d{1,2}:\d{2}(:\d{2})?$""")
 private val CardCornerShape = RoundedCornerShape(16.dp)
+private val HeroCornerShape = RoundedCornerShape(20.dp)
 private val BadgeCornerShape = RoundedCornerShape(8.dp)
-private val CardScrimBrush = Brush.verticalGradient(listOf(Color.Transparent, Color(0x6B000000)))
-private val CardPlaceholderBg = Color(0x18FFFFFF)
+private val CardScrimBrush = Brush.verticalGradient(listOf(Color.Transparent, Color(0x88000000)))
+private val HeroScrimBrush = Brush.verticalGradient(listOf(Color.Transparent, Color(0x38000000), Color(0xC8000000)))
+private val CardPlaceholderBg = Color(0x16000000)
 private val LiveBadgeBg = Color(0xCC0D9488)
-private val DefaultBadgeBg = Color(0x990F172A)
-private val DurationBadgeBg = Color(0x8F000000)
+private val DefaultBadgeBg = Color(0x8A0F172A)
+private val HoverRingColor = Color(0xEBFFFFFF)
+
+@Composable
+private fun BentoHeroSection(
+    featured: List<MediaCard>,
+    allItems: List<MediaCard>,
+    onPlay: (MediaCard, List<MediaCard>) -> Unit,
+) {
+    if (featured.size < 5) return
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(312.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        BentoHeroTile(
+            card = featured[0],
+            isLarge = true,
+            modifier = Modifier.weight(1.18f).fillMaxHeight(),
+            onClick = { onPlay(featured[0], allItems) },
+        )
+        Column(
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                BentoHeroTile(
+                    card = featured[1],
+                    isLarge = false,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    onClick = { onPlay(featured[1], allItems) },
+                )
+                BentoHeroTile(
+                    card = featured[2],
+                    isLarge = false,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    onClick = { onPlay(featured[2], allItems) },
+                )
+            }
+            Row(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                BentoHeroTile(
+                    card = featured[3],
+                    isLarge = false,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    onClick = { onPlay(featured[3], allItems) },
+                )
+                BentoHeroTile(
+                    card = featured[4],
+                    isLarge = false,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    onClick = { onPlay(featured[4], allItems) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BentoHeroTile(
+    card: MediaCard,
+    isLarge: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = if (isLarge) HeroCornerShape else CardCornerShape
+    val hoverSource = remember { MutableInteractionSource() }
+    val isHovered by hoverSource.collectIsHoveredAsState()
+    val hoverScale by animateFloatAsState(
+        targetValue = if (isHovered) 1.018f else 1f,
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        label = "heroScale",
+    )
+    val ctx = LocalContext.current.applicationContext
+    val cardKey = remember(card.source.id, card.id) { HoverPreviewManager.keyOf(card) }
+
+    LaunchedEffect(isHovered, cardKey) {
+        if (isHovered && HoverPreviewManager.canPreview(card)) {
+            HoverPreviewManager.start(ctx, card)
+        } else {
+            HoverPreviewManager.stopIfKey(cardKey)
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(cardKey) {
+        onDispose { HoverPreviewManager.stopIfKey(cardKey) }
+    }
+
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = hoverScale
+                scaleY = hoverScale
+            }
+            .clip(shape)
+            .background(CardPlaceholderBg)
+            .then(if (isHovered) Modifier.border(2.5.dp, HoverRingColor, shape) else Modifier)
+            .hoverable(hoverSource)
+            .spatialHoverEffect()
+            .clickable(onClick = onClick),
+    ) {
+        CoreAsyncImage(
+            url = card.cover,
+            source = card.source,
+            contentDescription = card.title,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+        )
+        if (HoverPreviewManager.activeKey == cardKey) {
+            HoverPreviewSurface(card, Modifier.fillMaxSize())
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (isLarge) 170.dp else 96.dp)
+                .align(Alignment.BottomCenter)
+                .background(if (isLarge) HeroScrimBrush else CardScrimBrush),
+        )
+        if (isLarge) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = card.title.ifBlank { "精选内容" },
+                    style = PicoTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val sub = buildList {
+                    if (card.author.isNotBlank()) add(card.author)
+                    if (card.subtitle.isNotBlank()) add(card.subtitle)
+                }.joinToString(" · ")
+                if (sub.isNotBlank()) {
+                    Text(
+                        text = sub,
+                        style = PicoTheme.typography.bodySmall,
+                        color = Color(0xD8FFFFFF),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xD9FFFFFF))
+                        .padding(horizontal = 16.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        text = "▶ 播放",
+                        style = PicoTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF14171F),
+                    )
+                }
+            }
+        } else {
+            Text(
+                text = card.title.ifBlank { "精选内容" },
+                style = PicoTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            )
+        }
+        if (card.isLive) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+                    .clip(BadgeCornerShape)
+                    .background(LiveBadgeBg)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                Text(text = "LIVE", style = PicoTheme.typography.bodyTiny, color = Color.White)
+            }
+        }
+    }
+}
 
 @Composable
 fun MediaCardTile(
@@ -1015,14 +1266,19 @@ fun MediaCardTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    // Balanced gallery proportions: avoid extreme 9:16 vs 16:9 height jumps in mixed feeds.
-    val ratio = card.aspect.ratio.coerceIn(0.72f, 1.78f)
+    // Uniform editorial proportions matching PICO system TV rows.
+    val ratio = if (card.aspect.ratio < 1f) 0.78f else 1.70f
     val hoverSource = remember { MutableInteractionSource() }
     val isHovered by hoverSource.collectIsHoveredAsState()
+    val hoverScale by animateFloatAsState(
+        targetValue = if (isHovered) 1.022f else 1f,
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        label = "cardHoverScale",
+    )
     val ctx = LocalContext.current.applicationContext
     val cardKey = remember(card.source.id, card.id) { HoverPreviewManager.keyOf(card) }
 
-    androidx.compose.runtime.LaunchedEffect(isHovered, cardKey) {
+    LaunchedEffect(isHovered, cardKey) {
         if (isHovered && HoverPreviewManager.canPreview(card)) {
             HoverPreviewManager.start(ctx, card)
         } else {
@@ -1035,19 +1291,23 @@ fun MediaCardTile(
 
     Column(
         modifier = modifier
-            .clip(CardCornerShape)
+            .graphicsLayer {
+                scaleX = hoverScale
+                scaleY = hoverScale
+            }
             .hoverable(hoverSource)
             .spatialHoverEffect()
             .clickable(onClick = onClick)
-            .padding(bottom = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp),
+            .padding(bottom = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(ratio)
                 .clip(CardCornerShape)
-                .background(CardPlaceholderBg),
+                .background(CardPlaceholderBg)
+                .then(if (isHovered) Modifier.border(2.5.dp, HoverRingColor, CardCornerShape) else Modifier),
         ) {
             CoreAsyncImage(
                 url = card.cover,
@@ -1063,17 +1323,13 @@ fun MediaCardTile(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .height(44.dp)
                     .align(Alignment.BottomCenter)
                     .background(CardScrimBrush),
             )
 
-            val cleanedBadge = card.badge.trim().takeUnless {
-                card.durationSec > 0 && DurationBadgeRegex.matches(it)
-            }.orEmpty()
             val topBadge = when {
                 card.isLive -> "LIVE"
-                cleanedBadge.isNotBlank() -> cleanedBadge
                 card.totalEpisodes > 0 -> "共${card.totalEpisodes}集"
                 else -> ""
             }
@@ -1090,40 +1346,54 @@ fun MediaCardTile(
                 }
             }
 
+            val cleanedBadge = card.badge.trim().takeUnless {
+                card.durationSec > 0 && DurationBadgeRegex.matches(it)
+            }.orEmpty()
+            val leftBottomText = when {
+                card.score.isNotBlank() -> "★ ${card.score}"
+                cleanedBadge.isNotBlank() -> cleanedBadge
+                else -> ""
+            }
+            if (leftBottomText.isNotBlank()) {
+                Text(
+                    text = leftBottomText,
+                    style = PicoTheme.typography.bodyTiny,
+                    color = Color(0xF0FFFFFF),
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                )
+            }
+
             if (card.durationSec > 0 && !card.isLive) {
-                Box(
+                Text(
+                    text = formatSeconds(card.durationSec),
+                    style = PicoTheme.typography.bodyTiny,
+                    color = Color(0xF0FFFFFF),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(10.dp)
-                        .clip(BadgeCornerShape)
-                        .background(DurationBadgeBg)
-                        .padding(horizontal = 7.dp, vertical = 3.dp),
-                ) {
-                    Text(
-                        text = formatSeconds(card.durationSec),
-                        style = PicoTheme.typography.bodyTiny,
-                        color = Color.White,
-                    )
-                }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                )
             }
         }
 
         Column(
-            modifier = Modifier.padding(horizontal = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
                 text = card.title.ifBlank { "未命名内容" },
                 style = PicoTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
                 color = GlassInk,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
 
             val meta = buildList {
                 if (card.author.isNotBlank()) add(card.author)
                 if (card.subtitle.isNotBlank()) add(card.subtitle)
-                if (card.score.isNotBlank()) add("★ ${card.score}")
             }.joinToString(" · ")
             if (meta.isNotBlank()) {
                 Text(
