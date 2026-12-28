@@ -32,12 +32,12 @@ version:
   name: "0.3.27-spatial"
   notes: "0.3.27-spatial 更新内容：1）整体视觉对齐 PICO 系统 TV 审美：中性白金/深空磨砂玻璃、反白高对比悬浮导航坞、无边框编辑式分类栏、Bento 焦点推荐墙与白边悬停卡片；2）8K VR180 播放性能优化：零拷贝硬件直出、异步 MediaCodec 队列、96MB 缓冲、1MB SMB 读缓冲与轻量化球面网格；3）AI 实时听译新增纯离线中文语音朗读（支持 3 种音色、语速调节与原声自动压低）；4）内置浏览器支持 DeoVR 视频与 deovr:// 一键进入原生 VR 模式；5）新增 SMB 按名称/时间/大小排序、多开独立小窗（支持最多 5 个与沉浸模式联动）、SMB/TVBox/HGhub 悬停预览，以及小窗控制栏与资源库收藏图标化重构。"
   contact_email: ""
-  review_notes: ""
+  review_notes: "已根据审核意见移除内置浏览器「常用网站」中的 YouTube 导航入口。"
 
 build:
   repo_url: "https://github.com/Sggg5/SpaceTV"
   repo_visibility: public
-  commit_sha: "9b1506152e261189d9aec08e4c3c485b62efd99c"
+  commit_sha: "c4c369c439d869395e0f18f54559530efe0d0f84"
   tech_stack: android_spatial
   ai_tool: custom
   ai_model: "Gemini"
