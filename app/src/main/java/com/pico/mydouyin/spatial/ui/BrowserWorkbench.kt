@@ -59,7 +59,6 @@ private val BUILTIN_SITES = listOf(
     "爱奇艺" to "https://www.iqiyi.com",
     "腾讯视频" to "https://v.qq.com",
     "优酷" to "https://www.youku.com",
-    "YouTube" to "https://www.youtube.com",
     "必应" to "https://www.bing.com",
 )
 
