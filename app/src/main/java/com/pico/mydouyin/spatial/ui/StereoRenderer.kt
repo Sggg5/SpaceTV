@@ -478,11 +478,12 @@ internal class StereoRenderer(
             // and snaps semi-transparent hair/clothing edges cleanly to real video RGB boundaries.
             float sampleRvmGuided(vec2 muv, vec2 sp, vec2 vLo, vec2 vHi, vec2 extent, vec3 rawCenterRgb){
                 float mCenter=texture2D(rvmMap,muv).r;
-                if(mCenter>.96 || mCenter<.04) return mCenter;
-                vec2 ms=rvmStep*1.25;
-                float sum=mCenter*2.0;
-                float wt=2.0;
-                const float invSigmaSq=1.0/0.022;
+                if(mCenter>.95 || mCenter<.05) return mCenter;
+                vec2 ms=rvmStep*1.0;
+                float sum=mCenter*2.4;
+                float wt=2.4;
+                // Tight RGB color sigma so background near similar clothing hues stops bleeding in.
+                const float invSigmaSq=1.0/0.009;
                 for(int ix=-1;ix<=1;ix++){
                     for(int iy=-1;iy<=1;iy++){
                         if(ix==0 && iy==0) continue;
@@ -491,7 +492,7 @@ internal class StereoRenderer(
                         vec2 qv=clamp(sp+vec2(d.x*ms.x*extent.x,-d.y*ms.y*extent.y),vLo,vHi);
                         vec3 nbRgb=texture2D(video,(transform*vec4(qv,0.,1.)).xy).rgb;
                         vec3 dc=nbRgb-rawCenterRgb;
-                        float spatialW=(ix==0 || iy==0) ? 1.0 : 0.707;
+                        float spatialW=(ix==0 || iy==0) ? 1.0 : 0.65;
                         float colorW=exp(-dot(dc,dc)*invSigmaSq);
                         float w=spatialW*colorW;
                         sum+=texture2D(rvmMap,qm).r*w;
@@ -499,6 +500,14 @@ internal class StereoRenderer(
                     }
                 }
                 return sum/wt;
+            }
+            float refineRvmAlpha(float m){
+                // Slightly inward threshold + crisp transition removes foggy low-res halo.
+                float loEdge=clamp(alphaEdge+.08,.22,.56);
+                float a=smoothstep(loEdge,loEdge+.10,m);
+                if(a<.06) return 0.;
+                if(a>.94) return 1.;
+                return a;
             }
             // q is measured in screen half-extents. Sample the actual perimeter
             // pigments at the closest screen edge and radiate them outward.
@@ -755,9 +764,8 @@ internal class StereoRenderer(
                         vec2 muv=clamp(vec2(local.x,1.-local.y),0.,1.);
                         vec3 rawCenterRgb=texture2D(video,(transform*vec4(sp,0.,1.)).xy).rgb;
                         float m=sampleRvmGuided(muv,sp,origin+.5*pixel,origin+extent-.5*pixel,extent,rawCenterRgb);
-                        float lo=clamp(alphaEdge,.14,.50);
-                        float a=smoothstep(lo,lo+.22,m);
-                        if(a<.02) a=0.;
+                        float a=refineRvmAlpha(m);
+                        color.rgb=mix(color.rgb*.90,color.rgb,smoothstep(.06,.55,a));
                         bool guardRow=(uv.y*videoScale)>=1.;
                         vec4 outC=cinemaEdge(q,color.rgb,guardRow);
                         gl_FragColor=vec4(outC.rgb*a,outC.a*a);
@@ -813,9 +821,8 @@ internal class StereoRenderer(
                         vec2 muv=clamp(vec2(local.x,1.-local.y),0.,1.);
                         vec3 rawCenterRgb=texture2D(video,(transform*vec4(p,0.,1.)).xy).rgb;
                         float m=sampleRvmGuided(muv,p,lo,hi,extent,rawCenterRgb);
-                        float loEdge=clamp(alphaEdge,.14,.50);
-                        float a=smoothstep(loEdge,loEdge+.22,m);
-                        if(a<.02) a=0.;
+                        float a=refineRvmAlpha(m);
+                        color.rgb=mix(color.rgb*.90,color.rgb,smoothstep(.06,.55,a));
                         gl_FragColor=vec4(color.rgb*a,a);
                         return;
                     }
