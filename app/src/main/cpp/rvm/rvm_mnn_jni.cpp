@@ -229,7 +229,8 @@ Java_com_pico_mydouyin_spatial_player_RvmNative_nativeRun(
             if (h->hasPrev) {
                 const float prev = h->prevAlpha[idx];
                 const float diff = std::fabs(cur - prev);
-                const float keep = (diff < 0.08f) ? 0.45f : ((diff < 0.22f) ? 0.22f : 0.05f);
+                // Crisp motion response: zero lag on fast motion, gentle stabilization on static edges.
+                const float keep = (diff < 0.05f) ? 0.28f : ((diff < 0.16f) ? 0.08f : 0.0f);
                 smoothed = prev * keep + cur * (1.0f - keep);
             }
             h->prevAlpha[idx] = smoothed;

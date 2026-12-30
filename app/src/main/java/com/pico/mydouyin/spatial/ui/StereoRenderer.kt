@@ -1045,27 +1045,13 @@ internal class StereoRenderer(
                 val s=com.pico.mydouyin.spatial.player.RvmMatting.SIZE
                 val rvmPack=when(packedMode) { 3, 9 -> 1; 4, 10 -> 2; else -> 0 }
                 glUniform1i(glGetUniformLocation(program,"rvmPackMode"),rvmPack)
-                // Aspect-preserving per-eye letterbox centered inside the dedicated 384x384 rvmFbo.
-                val rawOutAsp=if(outputHeight>0) outputWidth.toFloat()/outputHeight else 16f/9f
-                val perEyeAsp=when {
-                    cinema!=null -> cinema.aspect
-                    rvmPack==1 -> rawOutAsp*0.5f
-                    rvmPack==2 -> rawOutAsp*2.0f
-                    else -> rawOutAsp
-                }
-                val srcAsp=perEyeAsp.coerceIn(.35f,2.8f)
-                val (aw,ah)=if(srcAsp>=1f) {
-                    s to (s/srcAsp).toInt().coerceIn(64,s)
-                } else {
-                    (s*srcAsp).toInt().coerceIn(64,s) to s
-                }
-                val padX=(s-aw)/2
-                val padY=(s-ah)/2
+                // Fill the entire 384x384 RVM tensor (no wasted black letterbox bars -> +78% effective pixels).
+                // The fragment shader maps local UV [0..1] directly onto [0..1] of rvmTex so aspect stays exact.
+                val aw=s
+                val ah=s
                 glBindFramebuffer(GL_FRAMEBUFFER,rvmFbo)
                 glViewport(0,0,s,s)
-                glClearColor(0f,0f,0f,1f)
-                glClear(GL_COLOR_BUFFER_BIT)
-                draw(12,aw,ah,padY,padX)
+                draw(12,aw,ah,0,0)
                 rvmIn.rewind()
                 glReadPixels(0,0,s,s,GL_RGBA,GL_UNSIGNED_BYTE,rvmIn)
                 glBindFramebuffer(GL_FRAMEBUFFER,0)
