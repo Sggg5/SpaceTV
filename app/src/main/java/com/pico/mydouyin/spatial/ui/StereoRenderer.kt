@@ -433,6 +433,7 @@ internal class StereoRenderer(
             uniform int enhance;
             uniform int alphaMode;
             uniform float alphaEdge;
+            uniform int rvmPackMode;
             uniform int rvmReady;
             uniform sampler2D rvmMap;
             uniform vec2 rvmStep;
@@ -779,6 +780,12 @@ internal class StereoRenderer(
                     gl_FragColor=vec4(displayRGB(texture2D(video,(transform*vec4(p,0.,1.)).xy).rgb),1.);
                     return;
                 }
+                if(mode==12){
+                    // Single-eye RVM capture: crop SBS (1) / TB (2) to the active eye so RVM gets 2x detail and aligned UVs.
+                    vec2 sp=rvmPackMode==1 ? vec2(p.x*.5,p.y) : (rvmPackMode==2 ? vec2(p.x,.5+.5*p.y) : p);
+                    gl_FragColor=vec4(displayRGB(texture2D(video,(transform*vec4(sp,0.,1.)).xy).rgb),1.);
+                    return;
+                }
                 if(mode>=3){
                     // SourceTexture has a bottom-left UV origin. Top is the first view for TB.
                     // Stacked Alpha modes (alphaMode==1 TB, alphaMode==2 SBS):
@@ -1032,12 +1039,21 @@ internal class StereoRenderer(
                 }
             }
             val activeRvm=rvmSession
-            if(activeRvm!=null && !rvmBusy && !rvmFailed && now-lastRvmMs>=33L) {
+            if(activeRvm!=null && !rvmBusy && !rvmFailed && now-lastRvmMs>=8L) {
                 lastRvmMs=now
                 rvmBusy=true
                 val s=com.pico.mydouyin.spatial.player.RvmMatting.SIZE
-                // Aspect-preserving letterbox centered inside the dedicated 384x384 rvmFbo.
-                val srcAsp=(cinema?.aspect ?: if(outputHeight>0) outputWidth.toFloat()/outputHeight else 16f/9f).coerceIn(.35f,2.8f)
+                val rvmPack=when(packedMode) { 3, 9 -> 1; 4, 10 -> 2; else -> 0 }
+                glUniform1i(glGetUniformLocation(program,"rvmPackMode"),rvmPack)
+                // Aspect-preserving per-eye letterbox centered inside the dedicated 384x384 rvmFbo.
+                val rawOutAsp=if(outputHeight>0) outputWidth.toFloat()/outputHeight else 16f/9f
+                val perEyeAsp=when {
+                    cinema!=null -> cinema.aspect
+                    rvmPack==1 -> rawOutAsp*0.5f
+                    rvmPack==2 -> rawOutAsp*2.0f
+                    else -> rawOutAsp
+                }
+                val srcAsp=perEyeAsp.coerceIn(.35f,2.8f)
                 val (aw,ah)=if(srcAsp>=1f) {
                     s to (s/srcAsp).toInt().coerceIn(64,s)
                 } else {
@@ -1049,7 +1065,7 @@ internal class StereoRenderer(
                 glViewport(0,0,s,s)
                 glClearColor(0f,0f,0f,1f)
                 glClear(GL_COLOR_BUFFER_BIT)
-                draw(11,aw,ah,padY,padX)
+                draw(12,aw,ah,padY,padX)
                 rvmIn.rewind()
                 glReadPixels(0,0,s,s,GL_RGBA,GL_UNSIGNED_BYTE,rvmIn)
                 glBindFramebuffer(GL_FRAMEBUFFER,0)
@@ -1076,6 +1092,7 @@ internal class StereoRenderer(
                                     glTexSubImage2D(GL_TEXTURE_2D,0,0,0,aw,ah,GL_LUMINANCE,GL_UNSIGNED_BYTE,rvmOut)
                                     glActiveTexture(GL_TEXTURE0)
                                     rvmHasTexture=true
+                                    render(false)
                                 }
                             } finally { rvmBusy=false }
                         }
