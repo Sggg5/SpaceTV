@@ -473,6 +473,33 @@ internal class StereoRenderer(
                 }
                 return sum/wt;
             }
+            // Joint bilateral RGB-guided edge refinement for RVM alpha masks.
+            // Fast-paths solid foreground (>0.96) and solid background (<0.04) with a single tap,
+            // and snaps semi-transparent hair/clothing edges cleanly to real video RGB boundaries.
+            float sampleRvmGuided(vec2 muv, vec2 sp, vec2 vLo, vec2 vHi, vec2 extent, vec3 rawCenterRgb){
+                float mCenter=texture2D(rvmMap,muv).r;
+                if(mCenter>.96 || mCenter<.04) return mCenter;
+                vec2 ms=rvmStep*1.25;
+                float sum=mCenter*2.0;
+                float wt=2.0;
+                const float invSigmaSq=1.0/0.022;
+                for(int ix=-1;ix<=1;ix++){
+                    for(int iy=-1;iy<=1;iy++){
+                        if(ix==0 && iy==0) continue;
+                        vec2 d=vec2(float(ix),float(iy));
+                        vec2 qm=clamp(muv+d*ms,0.,1.);
+                        vec2 qv=clamp(sp+vec2(d.x*ms.x*extent.x,-d.y*ms.y*extent.y),vLo,vHi);
+                        vec3 nbRgb=texture2D(video,(transform*vec4(qv,0.,1.)).xy).rgb;
+                        vec3 dc=nbRgb-rawCenterRgb;
+                        float spatialW=(ix==0 || iy==0) ? 1.0 : 0.707;
+                        float colorW=exp(-dot(dc,dc)*invSigmaSq);
+                        float w=spatialW*colorW;
+                        sum+=texture2D(rvmMap,qm).r*w;
+                        wt+=w;
+                    }
+                }
+                return sum/wt;
+            }
             // q is measured in screen half-extents. Sample the actual perimeter
             // pigments at the closest screen edge and radiate them outward.
             // Smooth C-infinity ambient field inspired by XRDROID/Vision spatial players:
@@ -726,20 +753,10 @@ internal class StereoRenderer(
                     color.rgb=displayRGB(color.rgb);
                     if(alphaMode==3 && rvmReady==1){
                         vec2 muv=clamp(vec2(local.x,1.-local.y),0.,1.);
-                        // Soft 9-tap Gaussian-weighted matte filter + wide feather for natural hair/body edges.
-                        vec2 ms=rvmStep*1.35;
-                        float m0=texture2D(rvmMap,muv).r*4.;
-                        float m1=texture2D(rvmMap,clamp(muv+vec2(ms.x,0.),0.,1.)).r*2.;
-                        float m2=texture2D(rvmMap,clamp(muv-vec2(ms.x,0.),0.,1.)).r*2.;
-                        float m3=texture2D(rvmMap,clamp(muv+vec2(0.,ms.y),0.,1.)).r*2.;
-                        float m4=texture2D(rvmMap,clamp(muv-vec2(0.,ms.y),0.,1.)).r*2.;
-                        float m5=texture2D(rvmMap,clamp(muv+vec2(ms.x,ms.y),0.,1.)).r;
-                        float m6=texture2D(rvmMap,clamp(muv+vec2(-ms.x,ms.y),0.,1.)).r;
-                        float m7=texture2D(rvmMap,clamp(muv+vec2(ms.x,-ms.y),0.,1.)).r;
-                        float m8=texture2D(rvmMap,clamp(muv+vec2(-ms.x,-ms.y),0.,1.)).r;
-                        float m=(m0+m1+m2+m3+m4+m5+m6+m7+m8)/16.;
+                        vec3 rawCenterRgb=texture2D(video,(transform*vec4(sp,0.,1.)).xy).rgb;
+                        float m=sampleRvmGuided(muv,sp,origin+.5*pixel,origin+extent-.5*pixel,extent,rawCenterRgb);
                         float lo=clamp(alphaEdge,.14,.50);
-                        float a=smoothstep(lo,lo+.26,m);
+                        float a=smoothstep(lo,lo+.22,m);
                         if(a<.02) a=0.;
                         bool guardRow=(uv.y*videoScale)>=1.;
                         vec4 outC=cinemaEdge(q,color.rgb,guardRow);
@@ -794,19 +811,10 @@ internal class StereoRenderer(
                     color.rgb=displayRGB(color.rgb);
                     if(alphaMode==3 && rvmReady==1){
                         vec2 muv=clamp(vec2(local.x,1.-local.y),0.,1.);
-                        vec2 ms=rvmStep*1.35;
-                        float m0=texture2D(rvmMap,muv).r*4.;
-                        float m1=texture2D(rvmMap,clamp(muv+vec2(ms.x,0.),0.,1.)).r*2.;
-                        float m2=texture2D(rvmMap,clamp(muv-vec2(ms.x,0.),0.,1.)).r*2.;
-                        float m3=texture2D(rvmMap,clamp(muv+vec2(0.,ms.y),0.,1.)).r*2.;
-                        float m4=texture2D(rvmMap,clamp(muv-vec2(0.,ms.y),0.,1.)).r*2.;
-                        float m5=texture2D(rvmMap,clamp(muv+vec2(ms.x,ms.y),0.,1.)).r;
-                        float m6=texture2D(rvmMap,clamp(muv+vec2(-ms.x,ms.y),0.,1.)).r;
-                        float m7=texture2D(rvmMap,clamp(muv+vec2(ms.x,-ms.y),0.,1.)).r;
-                        float m8=texture2D(rvmMap,clamp(muv+vec2(-ms.x,-ms.y),0.,1.)).r;
-                        float m=(m0+m1+m2+m3+m4+m5+m6+m7+m8)/16.;
-                        float lo=clamp(alphaEdge,.14,.50);
-                        float a=smoothstep(lo,lo+.26,m);
+                        vec3 rawCenterRgb=texture2D(video,(transform*vec4(p,0.,1.)).xy).rgb;
+                        float m=sampleRvmGuided(muv,p,lo,hi,extent,rawCenterRgb);
+                        float loEdge=clamp(alphaEdge,.14,.50);
+                        float a=smoothstep(loEdge,loEdge+.22,m);
                         if(a<.02) a=0.;
                         gl_FragColor=vec4(color.rgb*a,a);
                         return;
