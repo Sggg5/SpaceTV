@@ -8,6 +8,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <vector>
 #include <chrono>
 #include <algorithm>
 
@@ -16,9 +17,6 @@
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__)
 
 namespace {
-
-constexpr int kSize = 384;
-constexpr int kPlane = kSize * kSize;
 
 struct StateTensor {
     MNN::Tensor* in = nullptr;
@@ -35,6 +33,8 @@ struct RvmHandle {
     std::unique_ptr<MNN::Interpreter> net;
     MNN::Session* session = nullptr;
     std::string backend;
+    int size = 512;
+    int plane = 512 * 512;
 
     MNN::Tensor* srcIn = nullptr;
     MNN::Tensor* phaOut = nullptr;
@@ -42,13 +42,9 @@ struct RvmHandle {
     std::unique_ptr<MNN::Tensor> phaHost;
 
     StateTensor r[4];
-    float prevAlpha[kPlane];
+    std::vector<float> prevAlpha;
     bool hasPrev = false;
     int frameCount = 0;
-
-    RvmHandle() {
-        std::memset(prevAlpha, 0, sizeof(prevAlpha));
-    }
 
     ~RvmHandle() {
         if (net && session) {
@@ -132,9 +128,12 @@ Java_com_pico_mydouyin_spatial_player_RvmNative_nativeCreate(
 
     h->srcHost.reset(new MNN::Tensor(h->srcIn, MNN::Tensor::CAFFE));
     h->phaHost.reset(new MNN::Tensor(h->phaOut, MNN::Tensor::CAFFE));
+    h->size = h->srcHost->height();
+    h->plane = h->size * h->size;
+    h->prevAlpha.assign(static_cast<size_t>(h->plane), 0.0f);
 
-    LOGI("Native MNN RVM ready (backend=%s, src=[%d,%d,%d,%d])",
-         h->backend.c_str(),
+    LOGI("Native MNN RVM ready (backend=%s, size=%d, src=[%d,%d,%d,%d])",
+         h->backend.c_str(), h->size,
          h->srcHost->batch(), h->srcHost->channel(),
          h->srcHost->height(), h->srcHost->width());
     return reinterpret_cast<jlong>(h.release());
@@ -153,7 +152,7 @@ Java_com_pico_mydouyin_spatial_player_RvmNative_nativeReset(
     auto* h = reinterpret_cast<RvmHandle*>(handle);
     if (!h) return;
     for (int i = 0; i < 4; ++i) h->r[i].reset();
-    std::memset(h->prevAlpha, 0, sizeof(h->prevAlpha));
+    std::fill(h->prevAlpha.begin(), h->prevAlpha.end(), 0.0f);
     h->hasPrev = false;
 }
 
@@ -168,6 +167,8 @@ Java_com_pico_mydouyin_spatial_player_RvmNative_nativeRun(
     auto* alphaOut = static_cast<uint8_t*>(env->GetDirectBufferAddress(alphaOutBuf));
     if (!rgba || !alphaOut) return JNI_FALSE;
 
+    const int kSize = h->size;
+    const int kPlane = h->plane;
     const int aw = std::max(1, std::min(activeW, kSize));
     const int ah = std::max(1, std::min(activeH, kSize));
     const int padX = (kSize - aw) / 2;

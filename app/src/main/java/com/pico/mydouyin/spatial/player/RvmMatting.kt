@@ -38,9 +38,9 @@ internal object RvmNative {
  * `copyToHostTensor`) and motion-adaptive temporal smoothing in C++.
  */
 internal object RvmMatting {
-    const val MODEL_NAME = "rvm_mobilenetv3_384_fp16.mnn"
+    const val MODEL_NAME = "rvm_mobilenetv3_512_fp16.mnn"
     private const val ASSET_PATH = "rvm/$MODEL_NAME"
-    const val SIZE = 384
+    const val SIZE = 512
     const val PLANE = SIZE * SIZE
 
     @Volatile var appContext: Context? = null
