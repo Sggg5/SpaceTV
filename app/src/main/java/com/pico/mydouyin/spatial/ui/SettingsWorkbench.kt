@@ -1,6 +1,9 @@
 package com.pico.mydouyin.spatial.ui
 
+import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,7 +45,10 @@ import com.pico.spatial.ui.design.TextField
 @Composable
 internal fun SettingsWorkbench(onClose: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val captions = SpatialAppStore.playbackEngine.captions
+    var testStatus by remember { mutableStateOf("") }
+    var testing by remember { mutableStateOf(false) }
     val projPrefs = remember(context) { context.getSharedPreferences("projection", Context.MODE_PRIVATE) }
     val handEye = remember(context) { HandEyeState(context) }
 
@@ -120,14 +126,32 @@ internal fun SettingsWorkbench(onClose: () -> Unit) {
                 ) { captions.updateContextAware(!captions.contextAware) }
             }
 
-            TextField(
-                value = keyInput,
-                onValueChange = { keyInput = it },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                placeholder = { Text("输入 DeepSeek API Key（sk-...）", color = GlassSecondary) },
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-            )
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f)) {
+                    TextField(
+                        value = keyInput,
+                        onValueChange = { keyInput = it },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        placeholder = { Text("输入 DeepSeek API Key（sk-...）", color = GlassSecondary) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                SourceChoice("粘贴密钥") {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    val pasted = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+                    if (pasted.isNotEmpty()) {
+                        keyInput = pasted
+                        SpatialAppStore.showToast("已从剪贴板粘贴密钥")
+                    } else {
+                        SpatialAppStore.showToast("剪贴板为空")
+                    }
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -167,13 +191,39 @@ internal fun SettingsWorkbench(onClose: () -> Unit) {
                         if (keyInput.isNotBlank()) "已保存并启用 DeepSeek 翻译" else "请填写有效的 API Key",
                     )
                 }
+                SourceChoice(if (testing) "测试中..." else "测试连接") {
+                    if (!testing) {
+                        testing = true
+                        testStatus = "正在测试连接..."
+                        scope.launch {
+                            val res = captions.testDeepSeekConnection(
+                                apiKey = keyInput,
+                                baseUrl = urlInput,
+                                model = modelInput,
+                            )
+                            testing = false
+                            testStatus = res.fold(
+                                onSuccess = { it },
+                                onFailure = { "连接失败：${it.message ?: it.javaClass.simpleName}" },
+                            )
+                        }
+                    }
+                }
                 if (captions.deepseekConfigured) {
                     SourceChoice("清除密钥") {
                         keyInput = ""
+                        testStatus = ""
                         captions.clearDeepSeekKey()
                         SpatialAppStore.showToast("已清除 DeepSeek 密钥")
                     }
                 }
+            }
+            if (testStatus.isNotEmpty()) {
+                Text(
+                    text = testStatus,
+                    style = PicoTheme.typography.bodySmall,
+                    color = if (testStatus.startsWith("连接成功")) Color(0xFF4ADE80) else GlassSecondary,
+                )
             }
         }
 

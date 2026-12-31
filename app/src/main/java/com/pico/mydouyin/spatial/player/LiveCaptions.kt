@@ -91,6 +91,54 @@ internal class LiveCaptions(
         deepseekEnabled=false
         preferences.edit().remove("deepseek_api_key").putBoolean("deepseek_enabled",false).apply()
     }
+    suspend fun testDeepSeekConnection(
+        apiKey:String=deepseekApiKey,
+        baseUrl:String=deepseekBaseUrl,
+        model:String=deepseekModel,
+    ):Result<String> = withContext(Dispatchers.IO) {
+        val cleanKey=apiKey.trim()
+        val cleanUrl=baseUrl.trim().ifBlank { DEFAULT_DEEPSEEK_URL }
+        val cleanModel=model.trim().ifBlank { DEFAULT_DEEPSEEK_MODEL }
+        if(cleanKey.isBlank()) return@withContext Result.failure(IllegalArgumentException("API Key 为空"))
+        runCatching {
+            val start=System.currentTimeMillis()
+            val messages=JSONArray()
+                .put(JSONObject().put("role","system").put("content","只输出中文译文，不要解释。"))
+                .put(JSONObject().put("role","user").put("content","Hello"))
+            val payload=JSONObject()
+                .put("model",cleanModel)
+                .put("messages",messages)
+                .put("temperature",0.0)
+                .put("max_tokens",16)
+                .put("stream",false)
+            val req=Request.Builder()
+                .url(cleanUrl)
+                .header("Authorization","Bearer $cleanKey")
+                .post(payload.toString().toRequestBody(JSON_MEDIA))
+                .build()
+            http.newCall(req).execute().use { resp ->
+                if(!resp.isSuccessful) {
+                    val hint=when(resp.code) {
+                        401 -> "密钥无效或已过期"
+                        402 -> "账户余额不足"
+                        404 -> "接口地址或模型名不存在"
+                        429 -> "请求过于频繁"
+                        else -> "请求失败"
+                    }
+                    error("HTTP ${resp.code}：$hint")
+                }
+                val content=JSONObject(resp.body?.string().orEmpty())
+                    .optJSONArray("choices")
+                    ?.optJSONObject(0)
+                    ?.optJSONObject("message")
+                    ?.optString("content")
+                    ?.trim()
+                    .orEmpty()
+                val ms=System.currentTimeMillis()-start
+                "连接成功（${ms}ms）：${content.ifBlank { "OK" }}"
+            }
+        }
+    }
     private val contextHistory=ArrayDeque<Pair<String,String>>(4)
     private fun recordContext(source:String,translated:String) {
         if(source.isBlank() || translated.isBlank()) return

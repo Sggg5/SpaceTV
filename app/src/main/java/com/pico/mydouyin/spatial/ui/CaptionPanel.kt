@@ -94,17 +94,28 @@ internal fun CaptionOptions() {
             if(showDeepSeek) {
                 var keyInput by remember(captions.deepseekApiKey) { mutableStateOf(captions.deepseekApiKey) }
                 var modelInput by remember(captions.deepseekModel) { mutableStateOf(captions.deepseekModel) }
+                val clipCtx=androidx.compose.ui.platform.LocalContext.current
                 Column(
                     Modifier.fillMaxWidth().background(Color.Black.copy(alpha=.25f),RoundedCornerShape(10.dp)).padding(10.dp),
                     verticalArrangement=Arrangement.spacedBy(6.dp),
                 ) {
-                    TextField(
-                        value=keyInput,
-                        onValueChange={ keyInput=it },
-                        singleLine=true,
-                        visualTransformation=PasswordVisualTransformation(),
-                        placeholder={ Text("输入 DeepSeek API Key（仅保存在本机）",color=GlassSecondary) },
-                    )
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            TextField(
+                                value=keyInput,
+                                onValueChange={ keyInput=it },
+                                singleLine=true,
+                                visualTransformation=PasswordVisualTransformation(),
+                                placeholder={ Text("输入 DeepSeek API Key（仅保存在本机）",color=GlassSecondary) },
+                                modifier=Modifier.fillMaxWidth(),
+                            )
+                        }
+                        SourceChoice("粘贴") {
+                            val cm=clipCtx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            val pasted=cm?.primaryClip?.getItemAt(0)?.coerceToText(clipCtx)?.toString()?.trim().orEmpty()
+                            if(pasted.isNotEmpty()) keyInput=pasted
+                        }
+                    }
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
                             TextField(

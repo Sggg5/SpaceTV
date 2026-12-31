@@ -58,6 +58,11 @@ internal class HandEyeState(context: Context) {
 
     var gestureHint by mutableStateOf("")
         internal set
+    internal var gestureHintSeq by mutableStateOf(0)
+    internal fun showHint(text: String) {
+        gestureHint = text
+        gestureHintSeq++
+    }
 
     var requestPermissionsAction: (() -> Unit)? = null
 
@@ -283,7 +288,7 @@ internal fun HandEyeController(
                         palmStartMs = 0L
                         val nextHud = !hudVisible
                         onShowHud(nextHud)
-                        Store.showToast(if (nextHud) "手势 · 显示控制栏" else "手势 · 隐藏控制栏")
+                        state.showHint(if (nextHud) "手势 · 显示控制栏" else "手势 · 隐藏控制栏")
                     }
                 } else {
                     palmStartMs = 0L
@@ -327,10 +332,6 @@ internal fun HandEyeController(
                                 val sign = if (deltaMs >= 0) "+" else ""
                                 val hint = "手势快进 $sign${deltaMs / 1000}s · ${formatDurationMs(target)}"
                                 state.gestureHint = hint
-                                if (now - tracker.lastToastMs >= 260L) {
-                                    tracker.lastToastMs = now
-                                    Store.showToast(hint)
-                                }
                             }
                             PinchDragAxis.VOL_Y -> {
                                 val am = audio ?: return@collectLatest
@@ -343,10 +344,6 @@ internal fun HandEyeController(
                                     val pct = (targetVol * 100 / maxVol)
                                     val hint = "手势音量 $pct%"
                                     state.gestureHint = hint
-                                    if (now - tracker.lastToastMs >= 180L) {
-                                        tracker.lastToastMs = now
-                                        Store.showToast(hint)
-                                    }
                                 }
                             }
                             PinchDragAxis.NONE -> Unit
@@ -357,19 +354,25 @@ internal fun HandEyeController(
                     when (tracker.axis) {
                         PinchDragAxis.SEEK_X -> {
                             val target = tracker.pendingSeekMs
-                            if (target >= 0L) engine.seekTo(target)
+                            if (target >= 0L) {
+                                engine.seekTo(target)
+                                state.showHint("已跳转到 ${formatDurationMs(target)}")
+                            } else {
+                                state.gestureHint = ""
+                            }
                         }
-                        PinchDragAxis.VOL_Y -> Unit
+                        PinchDragAxis.VOL_Y -> {
+                            state.showHint(state.gestureHint.ifBlank { "音量已调整" })
+                        }
                         PinchDragAxis.NONE -> {
                             if (heldMs <= 360L) {
                                 val wasPlaying = engine.isPlaying
                                 engine.togglePlayPause()
-                                Store.showToast(if (wasPlaying) "手势 · 暂停" else "手势 · 播放")
+                                state.showHint(if (wasPlaying) "手势 · 暂停" else "手势 · 播放")
                             }
                         }
                     }
                     tracker.reset()
-                    state.gestureHint = ""
                 }
             }
         }

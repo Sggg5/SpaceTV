@@ -229,6 +229,7 @@ internal fun ProjectionScreen() {
     var controlPose by remember { mutableStateOf<TransformComponent?>(null) }
     var captionPose by remember { mutableStateOf<TransformComponent?>(null) }
     var captionPanel by remember { mutableStateOf<Entity?>(null) }
+    var hintPanel by remember { mutableStateOf<Entity?>(null) }
     val captionOverlay=remember { CaptionOverlay() }
     // Flat-like screens burn subtitles into the picture; VR180/360/fisheye keep the spatial caption panel.
     fun burnsCaptions(p:Projection)=p!=Projection.HALF && p!=Projection.FULL && p!=Projection.FISH
@@ -310,6 +311,15 @@ internal fun ProjectionScreen() {
             val scale=if(cinema) 2.3f*d/1.58f else 2.3f*3.6f/1.58f
             scaleVector=Vector3(scale,scale,1f)
         }
+    }
+    LaunchedEffect(handEye.gestureHintSeq) {
+        if (handEye.gestureHintSeq > 0 && handEye.gestureHint.isNotEmpty()) {
+            delay(1150L)
+            handEye.gestureHint = ""
+        }
+    }
+    LaunchedEffect(hintPanel, handEye.gestureHint) {
+        hintPanel?.enabled = handEye.gestureHint.isNotEmpty()
     }
     LaunchedEffect(controlPanel,hudVisible) { controlPanel?.enabled=hudVisible }
     if(frame!=null) CinemaShortcut(placement,::place,{ yawF,pitchF,rollF,zoomF,distF,swayF ->
@@ -484,6 +494,14 @@ internal fun ProjectionScreen() {
                 panel.enabled=!burnsCaptions(view.projection)
                 transform.scaleVector=Vector3(2.3f,2.3f,1f)
             }
+            panels.entity("hint")?.let { panel ->
+                rig.addChild(panel)
+                val transform=panel.components[TransformComponent::class.java] ?: TransformComponent().also { panel.components.set(it) }
+                hintPanel=panel
+                panel.enabled=false
+                transform.position=Vector3(0f,-.10f,-1.55f)
+                transform.scaleVector=Vector3(1.1f,1.1f,1f)
+            }
             video.addChild(captionOverlay.entity)
             initialized=true
         },
@@ -529,6 +547,20 @@ internal fun ProjectionScreen() {
             }
             AttachmentPanel("captions",IntSize(1600,420),AttachmentPanelComponent.Alignment.CENTER) {
                 GlassTheme { CaptionLine(Modifier.fillMaxSize(),true) }
+            }
+            AttachmentPanel("hint",IntSize(640,120),AttachmentPanelComponent.Alignment.CENTER) {
+                val hint=handEye.gestureHint
+                if(hint.isNotEmpty()) {
+                    Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
+                        Box(
+                            Modifier
+                                .background(Color(0xCC111622),RoundedCornerShape(999.dp))
+                                .padding(horizontal=22.dp,vertical=10.dp),
+                        ) {
+                            Text(hint,color=Color.White)
+                        }
+                    }
+                }
             }
             AttachmentPanel("controls",style=if(frame!=null) cinemaPanelStyle else AttachmentPanelStyle(cornerRadius=26.dp),alignment=AttachmentPanelComponent.Alignment.TOP_CENTER) {
                 ProjectionPanelTheme(frame!=null) {
