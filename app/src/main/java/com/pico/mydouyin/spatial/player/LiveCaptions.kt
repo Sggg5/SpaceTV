@@ -12,6 +12,9 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import okhttp3.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
@@ -54,6 +57,53 @@ internal class LiveCaptions(
     fun updateContextAware(enabled:Boolean) {
         contextAware=enabled
         preferences.edit().putBoolean("context_aware",enabled).apply()
+    }
+    var deepseekEnabled by mutableStateOf(preferences.getBoolean("deepseek_enabled",false))
+        private set
+    var deepseekApiKey by mutableStateOf(preferences.getString("deepseek_api_key","").orEmpty())
+        private set
+    var deepseekBaseUrl by mutableStateOf(preferences.getString("deepseek_base_url",DEFAULT_DEEPSEEK_URL).orEmpty().ifBlank { DEFAULT_DEEPSEEK_URL })
+        private set
+    var deepseekModel by mutableStateOf(preferences.getString("deepseek_model",DEFAULT_DEEPSEEK_MODEL).orEmpty().ifBlank { DEFAULT_DEEPSEEK_MODEL })
+        private set
+    val deepseekConfigured:Boolean get() = deepseekApiKey.isNotBlank()
+    fun updateDeepSeekConfig(apiKey:String,baseUrl:String=deepseekBaseUrl,model:String=deepseekModel,enabled:Boolean=apiKey.isNotBlank()) {
+        val cleanKey=apiKey.trim()
+        val cleanUrl=baseUrl.trim().ifBlank { DEFAULT_DEEPSEEK_URL }
+        val cleanModel=model.trim().ifBlank { DEFAULT_DEEPSEEK_MODEL }
+        deepseekApiKey=cleanKey
+        deepseekBaseUrl=cleanUrl
+        deepseekModel=cleanModel
+        deepseekEnabled=enabled && cleanKey.isNotBlank()
+        preferences.edit()
+            .putString("deepseek_api_key",cleanKey)
+            .putString("deepseek_base_url",cleanUrl)
+            .putString("deepseek_model",cleanModel)
+            .putBoolean("deepseek_enabled",deepseekEnabled)
+            .apply()
+    }
+    fun toggleDeepSeek(enabled:Boolean) {
+        deepseekEnabled=enabled && deepseekApiKey.isNotBlank()
+        preferences.edit().putBoolean("deepseek_enabled",deepseekEnabled).apply()
+    }
+    fun clearDeepSeekKey() {
+        deepseekApiKey=""
+        deepseekEnabled=false
+        preferences.edit().remove("deepseek_api_key").putBoolean("deepseek_enabled",false).apply()
+    }
+    private val contextHistory=ArrayDeque<Pair<String,String>>(4)
+    private fun recordContext(source:String,translated:String) {
+        if(source.isBlank() || translated.isBlank()) return
+        synchronized(contextHistory) {
+            if(contextHistory.size>=3) contextHistory.removeFirst()
+            contextHistory.addLast(source to translated)
+        }
+    }
+    private fun snapshotContext():List<Pair<String,String>> = synchronized(contextHistory) { contextHistory.toList() }
+    companion object {
+        const val DEFAULT_DEEPSEEK_URL="https://api.deepseek.com/chat/completions"
+        const val DEFAULT_DEEPSEEK_MODEL="deepseek-chat"
+        private val JSON_MEDIA="application/json; charset=utf-8".toMediaType()
     }
     val speakStatus:String get() = speaker.status
     val speakVoiceLabel:String get() = CaptionSpeaker.VOICES[speakVoiceIndex].first
@@ -156,6 +206,7 @@ internal class LiveCaptions(
         line=""
         status=""
         cues.clear()
+        synchronized(contextHistory) { contextHistory.clear() }
         lastSpokenCue=null
         speaker.stopSpeaking()
         complete=false
@@ -329,7 +380,26 @@ internal class LiveCaptions(
         cue.pending=true
         launch {
             try {
-                // Prefer local offline MarianMT (ja-zh / en-zh) when translating to Chinese.
+                // 1) Prefer DeepSeek API with rolling multi-turn context when configured & enabled.
+                if(deepseekEnabled && deepseekApiKey.isNotBlank()) {
+                    val dsResult=runCatching {
+                        slots.withPermit {
+                            translateWithDeepSeek(cue.text,lang,target,if(contextAware) snapshotContext() else emptyList())
+                        }
+                    }.getOrNull()
+                    if(!dsResult.isNullOrBlank()) {
+                        recordContext(cue.text,dsResult)
+                        cache.put(key,dsResult)
+                        if(dsResult!=cue.text) {
+                            cue.translation=dsResult
+                            if(speakEnabled && !japaneseTarget) {
+                                speaker.prefetch(dsResult,CaptionSpeaker.VOICES[speakVoiceIndex].second,speakSpeed)
+                            }
+                        }
+                        return@launch
+                    }
+                }
+                // 2) Prefer local offline MarianMT (ja-zh / en-zh) when translating to Chinese.
                 if(!japaneseTarget) {
                     val pair=OfflineTranslator.detectSourcePair(cue.text,japaneseSpeech)
                     if(offlineMt.hasModel(pair)) {
@@ -344,6 +414,7 @@ internal class LiveCaptions(
                             }
                         }
                         if(!localResult.isNullOrBlank()) {
+                            recordContext(cue.text,localResult)
                             cache.put(key,localResult)
                             if(localResult!=cue.text) {
                                 cue.translation=localResult
@@ -376,6 +447,7 @@ internal class LiveCaptions(
                     } else {
                         queryOnline(cue.text)
                     }
+                    recordContext(cue.text,translated)
                     cache.put(key,translated)
                     if(translated!=cue.text) {
                         cue.translation=translated
@@ -387,6 +459,53 @@ internal class LiveCaptions(
             } catch(e:CancellationException) { throw e }
             catch(_:Exception) { cue.failed=true }
             finally { cue.pending=false }
+        }
+    }
+    private suspend fun translateWithDeepSeek(
+        text:String,
+        sourceLang:String,
+        targetLang:String,
+        history:List<Pair<String,String>>,
+    ):String? = withContext(Dispatchers.IO) {
+        val targetName=if(targetLang=="ja") "日语" else "简体中文"
+        val systemPrompt="你是实时视频字幕翻译助手。结合上文语境、人称和语气，把当前字幕自然准确地翻译成$targetName。只输出当前句的最终译文，不要解释、不要加引号或序号。"
+        val messages=JSONArray().put(JSONObject().put("role","system").put("content",systemPrompt))
+        val userContent=buildString {
+            if(history.isNotEmpty()) {
+                append("上文参考：\n")
+                history.forEach { (src,dst) ->
+                    append("- ").append(src).append(" => ").append(dst).append('\n')
+                }
+                append('\n')
+            }
+            append("当前字幕（").append(sourceLang).append("）：").append(text)
+        }
+        messages.put(JSONObject().put("role","user").put("content",userContent))
+        val payload=JSONObject()
+            .put("model",deepseekModel)
+            .put("messages",messages)
+            .put("temperature",0.2)
+            .put("max_tokens",96)
+            .put("stream",false)
+        val req=Request.Builder()
+            .url(deepseekBaseUrl)
+            .header("Authorization","Bearer $deepseekApiKey")
+            .post(payload.toString().toRequestBody(JSON_MEDIA))
+            .build()
+        http.newCall(req).execute().use { resp ->
+            if(!resp.isSuccessful) {
+                android.util.Log.w("LiveCaptions","DeepSeek HTTP ${resp.code}")
+                return@use null
+            }
+            val body=resp.body?.string().orEmpty()
+            val json=JSONObject(body)
+            val content=json.optJSONArray("choices")
+                ?.optJSONObject(0)
+                ?.optJSONObject("message")
+                ?.optString("content")
+                ?.trim()
+                ?.trim('"','“','”','「','」')
+            content?.takeIf { it.isNotBlank() }
         }
     }
 }

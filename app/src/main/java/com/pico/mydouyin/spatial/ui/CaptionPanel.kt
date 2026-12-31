@@ -13,12 +13,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pico.mydouyin.spatial.player.CaptionMode
 import com.pico.mydouyin.spatial.state.SpatialAppStore
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.design.TextField
 
 @Composable
 internal fun CaptionOptions() {
@@ -58,7 +60,8 @@ internal fun CaptionOptions() {
             }
         }
         if(ai) {
-            Text("日/英→中优先使用本机离线翻译模型；未安装模型时回退到 MyMemory",color=GlassSecondary)
+            var showDeepSeek by remember { mutableStateOf(false) }
+            Text("优先顺序：DeepSeek（若已配置并开启）→ 本机离线模型 → MyMemory",color=GlassSecondary)
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 Text("已预读 ${captions.aheadMs/1000} 秒",color=GlassSecondary,modifier=Modifier.align(Alignment.CenterVertically))
                 SourceChoice(if(captions.japaneseSpeech) "原声 · 日语" else "原声 · 自动",captions.japaneseSpeech) {
@@ -69,6 +72,62 @@ internal fun CaptionOptions() {
                 }
                 SourceChoice(if(captions.contextAware) "上下文 · 开" else "上下文 · 关",captions.contextAware) {
                     captions.updateContextAware(!captions.contextAware)
+                }
+                SourceChoice(
+                    when {
+                        !captions.deepseekConfigured -> "DeepSeek · 配置"
+                        captions.deepseekEnabled -> "DeepSeek · 开"
+                        else -> "DeepSeek · 关"
+                    },
+                    captions.deepseekEnabled && captions.deepseekConfigured,
+                ) {
+                    if(captions.deepseekConfigured && !showDeepSeek) {
+                        captions.toggleDeepSeek(!captions.deepseekEnabled)
+                    } else {
+                        showDeepSeek=!showDeepSeek
+                    }
+                }
+                if(captions.deepseekConfigured) {
+                    SourceChoice("改密钥",showDeepSeek) { showDeepSeek=!showDeepSeek }
+                }
+            }
+            if(showDeepSeek) {
+                var keyInput by remember(captions.deepseekApiKey) { mutableStateOf(captions.deepseekApiKey) }
+                var modelInput by remember(captions.deepseekModel) { mutableStateOf(captions.deepseekModel) }
+                Column(
+                    Modifier.fillMaxWidth().background(Color.Black.copy(alpha=.25f),RoundedCornerShape(10.dp)).padding(10.dp),
+                    verticalArrangement=Arrangement.spacedBy(6.dp),
+                ) {
+                    TextField(
+                        value=keyInput,
+                        onValueChange={ keyInput=it },
+                        singleLine=true,
+                        visualTransformation=PasswordVisualTransformation(),
+                        placeholder={ Text("输入 DeepSeek API Key（仅保存在本机）",color=GlassSecondary) },
+                    )
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            TextField(
+                                value=modelInput,
+                                onValueChange={ modelInput=it },
+                                singleLine=true,
+                                placeholder={ Text("模型名，默认 deepseek-chat",color=GlassSecondary) },
+                            )
+                        }
+                        SourceChoice("保存并启用",true) {
+                            captions.updateDeepSeekConfig(apiKey=keyInput,model=modelInput,enabled=true)
+                            SpatialAppStore.showToast(if(keyInput.isNotBlank()) "已保存 DeepSeek 配置" else "API Key 为空")
+                            if(keyInput.isNotBlank()) showDeepSeek=false
+                        }
+                        if(captions.deepseekConfigured) {
+                            SourceChoice("清除密钥") {
+                                keyInput=""
+                                captions.clearDeepSeekKey()
+                                SpatialAppStore.showToast("已清除 DeepSeek 密钥")
+                            }
+                        }
+                    }
+                    Text("密钥仅存本机 SharedPreferences，不会上传至仓库；失败自动回退离线模型 / MyMemory。",color=GlassSecondary)
                 }
             }
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
