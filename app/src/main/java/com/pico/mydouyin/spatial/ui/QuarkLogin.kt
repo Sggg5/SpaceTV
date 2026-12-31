@@ -99,11 +99,11 @@ internal fun QuarkBrowser(refresh:Int,play:(MediaCard,List<MediaCard>)->Unit) {
         Text(stack.joinToString("  /  ") { it.name },color=GlassInk,maxLines=2)
         if(status.isNotBlank()) Text(status,color=GlassSecondary)
         val dark=SpatialAppStore.nightMode
-        val cardBg=if(dark) Color(0xCC1E2432) else Color(0xEBF4F6FA)
-        val cardBorder=if(dark) Color(0x2EFFFFFF) else Color(0x1F14171F)
-        val badgeBg=if(dark) Color(0x2EFFFFFF) else Color(0x1A14171F)
-        val titleInk=if(dark) Color(0xFFF5F7FB) else Color(0xFF11151E)
-        val subInk=if(dark) Color(0xFFB9C4D6) else Color(0xFF475162)
+        val cardBg=if(dark) Color(0x22FFFFFF) else Color(0xB8FFFFFF)
+        val cardBorder=if(dark) Color(0x1EFFFFFF) else Color(0x1414171F)
+        val badgeBg=if(dark) Color(0x1FFFFFFF) else Color(0x1214171F)
+        val titleInk=GlassInk
+        val subInk=GlassSecondary
         LazyVerticalGrid(GridCells.Adaptive(230.dp),Modifier.weight(1f),state=savedGrid(places.prefs,folder.id),
             horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             items(entries,key={it.id}) { file ->
@@ -135,26 +135,26 @@ internal fun QuarkBrowser(refresh:Int,play:(MediaCard,List<MediaCard>)->Unit) {
                         Box(
                             Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if(file.folder) Color(0x333B82F6) else badgeBg)
+                                .background(badgeBg)
                                 .padding(horizontal=8.dp,vertical=4.dp),
                         ) {
                             Text(
                                 if(file.folder) "文件夹" else file.name.substringAfterLast('.',"视频").uppercase().take(6),
                                 style=PicoTheme.typography.labelSmall,
-                                color=if(file.folder) Color(0xFF7CB4FF) else subInk,
+                                color=subInk,
                             )
                         }
                         Box(
                             Modifier
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(if(isFav) Color(0x33FACC15) else badgeBg)
+                                .background(if(isFav) TabBarActiveBg else badgeBg)
                                 .clickable { places.toggle(place) }
                                 .padding(horizontal=9.dp,vertical=4.dp),
                         ) {
                             Text(
                                 if(isFav) "★" else "☆",
                                 style=PicoTheme.typography.labelMedium,
-                                color=if(isFav) Color(0xFFFACC15) else subInk,
+                                color=if(isFav) TabBarActiveInk else subInk,
                             )
                         }
                     }
