@@ -542,7 +542,10 @@ object SpatialAppStore {
             val filter = searchModeFilter
             runCatching { c.search(trimmed, filter) }
                 .onSuccess { resp ->
-                    searchSections = resp.sections
+                    searchSections = resp.sections.filterNot {
+                        val id = it.source.id.lowercase()
+                        id == "youtube" || id == "tiktok"
+                    }
                     searchLoading = false
                     // When searching "全部", also query installed HGhub (HPP) sources in parallel.
                     val ctx = appContext
