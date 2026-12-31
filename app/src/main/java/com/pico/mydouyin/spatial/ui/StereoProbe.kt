@@ -43,7 +43,7 @@ internal class StereoProbe(private val title:String) {
             }
             aspect in .46f.. .54f -> Packing.TB
             aspect in .9f..1.1f -> Packing.MONO
-            else -> Packing.SBS
+            else -> Packing.MONO
         }
         return ViewSpec(guess.projection,packing,fov=guess.fov)
     }

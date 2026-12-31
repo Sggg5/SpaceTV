@@ -39,13 +39,13 @@ final class StereoMatch {
     /** A block flatter than this fits anywhere. */
     private static final float MIN_TEXTURE = 5f;
     /** A block has found its match when the difference is under this share of its own contrast. */
-    private static final float MATCH = 0.5f;
+    private static final float MATCH = 0.42f;
     /** Fewer blocks than this is not enough to go by. */
     private static final int MIN_BLOCKS = 12;
     /** The share of blocks that must have found their match. */
-    private static final float ENOUGH = 0.3f;
+    private static final float ENOUGH = 0.50f;
     /** ... and it must be this much more than the other way of halving does. */
-    private static final float TIMES = 2f, AND = 0.1f;
+    private static final float TIMES = 2.0f, AND = 0.18f;
 
     private StereoMatch() {}
 
