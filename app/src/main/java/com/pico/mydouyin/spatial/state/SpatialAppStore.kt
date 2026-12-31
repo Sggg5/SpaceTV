@@ -557,7 +557,7 @@ object SpatialAppStore {
                                         if (cards.isNotEmpty()) {
                                             SearchSection(
                                                 source = Mode.of("hghub"),
-                                                kind = "hghub",
+                                                kind = "hghub:${src.id}",
                                                 label = "HGhub · ${src.name}",
                                                 items = cards,
                                             )

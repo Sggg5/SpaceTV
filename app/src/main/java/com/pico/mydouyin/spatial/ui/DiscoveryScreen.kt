@@ -966,7 +966,7 @@ internal fun SearchWorkbench(
                 verticalArrangement = Arrangement.spacedBy(18.dp),
                 contentPadding = PaddingValues(bottom = 20.dp),
             ) {
-                items(SpatialAppStore.searchSections, key = { it.sectionKey }) { section ->
+                items(SpatialAppStore.searchSections, key = { "${it.sectionKey}:${it.label}" }) { section ->
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = "${section.label} (${section.items.size})",
