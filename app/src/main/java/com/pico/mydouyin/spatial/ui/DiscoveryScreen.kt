@@ -442,12 +442,15 @@ private fun DiscoveryHeader(
                         !(selectedTab == PrimaryTab.TVBOX && sourcePage == "HGhub") &&
                         channels.isNotEmpty()
                     if (showChannels) {
+                        val visibleChannels = if (selectedTab == PrimaryTab.TVBOX) {
+                            channels.filterNot { it.title == "网盘" || it.id.contains("drive", ignoreCase = true) || it.id.contains("pan", ignoreCase = true) }
+                        } else channels
                         LazyRow(
                             modifier = Modifier.weight(1f, fill = false),
                             horizontalArrangement = Arrangement.spacedBy(22.dp),
                             contentPadding = PaddingValues(start = if (selectedTab == PrimaryTab.TVBOX) 10.dp else 0.dp, end = 12.dp),
                         ) {
-                            items(channels, key = { it.id }) { ch ->
+                            items(visibleChannels, key = { it.id }) { ch ->
                                 EditorialTabItem(ch.title, selectedChannel?.id == ch.id) {
                                     SpatialAppStore.selectChannel(ch)
                                 }
