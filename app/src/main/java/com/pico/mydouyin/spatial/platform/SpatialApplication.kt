@@ -9,6 +9,7 @@ class SpatialApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         SpatialAppStore.init(this)
+        com.pico.mydouyin.spatial.ui.QuarkDrive.init(this)
         launch(::mainApp)
     }
 
