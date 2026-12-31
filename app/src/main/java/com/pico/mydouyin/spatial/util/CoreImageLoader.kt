@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -26,8 +27,8 @@ import okhttp3.Request
 import java.util.concurrent.ConcurrentHashMap
 
 object CoreImageLoader {
-    private const val MAX_DECODE_DIM = 960
-    private val cache = object : LruCache<String, ImageBitmap>(128 * 1024 * 1024) {
+    private const val MAX_DECODE_DIM = 1600
+    private val cache = object : LruCache<String, ImageBitmap>(160 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ImageBitmap): Int =
             value.width * value.height * 4
     }
@@ -76,6 +77,7 @@ object CoreImageLoader {
                         if (!response.isSuccessful) return@use null
                         val bytes = response.body?.bytes() ?: return@use null
                         val bmp = decodeDownsampled(bytes, MAX_DECODE_DIM) ?: return@use null
+                        android.util.Log.d("CoreImageLoader", "${source.id} decoded ${bmp.width}x${bmp.height}")
                         bmp.asImageBitmap().also { cache.put(resolvedUrl, it) }
                     }
                 }.getOrNull()
@@ -131,6 +133,7 @@ fun CoreAsyncImage(
             contentDescription = contentDescription,
             modifier = modifier,
             contentScale = contentScale,
+            filterQuality = FilterQuality.High,
         )
     } else {
         Box(
