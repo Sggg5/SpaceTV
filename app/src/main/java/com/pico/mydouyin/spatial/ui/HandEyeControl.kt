@@ -21,6 +21,7 @@ import androidx.core.content.ContextCompat
 import com.pico.mydouyin.spatial.state.SpatialAppStore as Store
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.tracking.controller.ControllerTrackingProvider
 import com.pico.spatial.tracking.eye.EyeTrackingProvider
 import com.pico.spatial.tracking.hand.HandJoint
 import com.pico.spatial.tracking.hand.HandPinch
@@ -412,5 +413,91 @@ internal fun HandEyeMenu(state: HandEyeState, onDone: () -> Unit) {
             text = "隐藏控制栏时：轻捏播放/暂停 · 捏住左右拖快进/快退 · 捏住上下拖调音量 · 张开手掌开关控制栏 · 眼动看底部自动唤醒（控制栏显示时支持系统原生眼动+捏合点击）",
             color = GlassSecondary,
         )
+    }
+}
+
+/**
+ * Controller thumbstick Left / Right seek (-10s / +10s) when the controller ray points at the
+ * video screen and no Trigger / Grip / A modifier is held (zero conflict with screen drag/zoom).
+ */
+@Composable
+internal fun ControllerStickSeek(
+    handEye: HandEyeState,
+    dragLocked: Boolean,
+    isDome: Boolean,
+) {
+    val engine = Store.playbackEngine
+    val locked by androidx.compose.runtime.rememberUpdatedState(dragLocked)
+    val dome by androidx.compose.runtime.rememberUpdatedState(isDome)
+    val stickX = remember { java.util.concurrent.atomic.AtomicReference(0f to 0L) }
+    val pointingAtScreen = remember { java.util.concurrent.atomic.AtomicBoolean(true) }
+    val provider = remember { runCatching { ControllerTrackingProvider() }.getOrNull() }
+
+    DisposableEffect(provider) {
+        val listener = ControllerTrackingProvider.ControllerActionListener { a ->
+            val modifierHeld = a.left.triggerPressed || a.right.triggerPressed ||
+                a.left.gripPressed || a.right.gripPressed || a.right.aButtonPressed
+            if (modifierHeld) {
+                stickX.set(0f to System.currentTimeMillis())
+                return@ControllerActionListener
+            }
+            val lx = a.left.thumbstickValue.x
+            val rx = a.right.thumbstickValue.x
+            val useRight = abs(rx) >= abs(lx)
+            val chosen = if (useRight) rx else lx
+            stickX.set(chosen to System.currentTimeMillis())
+
+            // Check whether the active controller ray is aimed toward the screen (-Z forward cone).
+            val pose = if (useRight) provider?.latestData?.right else provider?.latestData?.left
+            if (dome) {
+                pointingAtScreen.set(true)
+            } else if (pose != null) {
+                val fwd = rotateForward(pose.rotation)
+                // Forward dot product with -Z (0, 0, -1) = -fwd.z; >= 0.72 (~44 deg cone around screen)
+                pointingAtScreen.set(-fwd.z >= 0.72f)
+            } else {
+                pointingAtScreen.set(true)
+            }
+        }
+        runCatching { provider?.addControllerActionListener(listener); provider?.start() }
+        onDispose { runCatching { provider?.removeControllerActionListener(listener); provider?.stop() } }
+    }
+
+    LaunchedEffect(provider) {
+        var lastDir = 0
+        var lastSeekMs = 0L
+        while (true) {
+            kotlinx.coroutines.delay(50L)
+            if (locked || engine.durationMs <= 0L || Store.currentSession?.isLive == true) {
+                lastDir = 0
+                continue
+            }
+            val (x, ts) = stickX.get()
+            val now = System.currentTimeMillis()
+            if (now - ts > 250L || !pointingAtScreen.get()) {
+                lastDir = 0
+                continue
+            }
+            val dir = when {
+                x > 0.55f -> 1
+                x < -0.55f -> -1
+                else -> 0
+            }
+            if (dir == 0) {
+                lastDir = 0
+                continue
+            }
+            val repeatDelay = if (dir != lastDir) 0L else 380L
+            if (now - lastSeekMs >= repeatDelay) {
+                lastDir = dir
+                lastSeekMs = now
+                val stepMs = dir * 10_000L
+                val target = (engine.positionMs + stepMs).coerceIn(0L, engine.durationMs)
+                engine.seekTo(target)
+                handEye.gestureProgress = (target.toFloat() / engine.durationMs).coerceIn(0f, 1f)
+                val label = if (dir > 0) "快进 +10s" else "快退 -10s"
+                handEye.showHint("$label · ${formatDurationMs(target)}")
+            }
+        }
     }
 }

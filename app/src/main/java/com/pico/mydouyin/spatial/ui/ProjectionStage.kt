@@ -262,6 +262,11 @@ internal fun ProjectionScreen() {
         dragLocked = sliderDragging || leftSideActive || rightSideActive,
         onShowHud = { hudVisible = it },
     )
+    ControllerStickSeek(
+        handEye = handEye,
+        dragLocked = sliderDragging || leftSideActive || rightSideActive,
+        isDome = view.projection == Projection.HALF || view.projection == Projection.FULL || view.projection == Projection.FISH,
+    )
     LaunchedEffect(frame != null, sides.home, sides.details) {
         if (frame == null || !sides.home) leftSideActive = false
         if (frame == null || !sides.details) rightSideActive = false
