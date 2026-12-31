@@ -122,6 +122,16 @@ class CoreClient(
             .addQueryParameter("mode", mode.id),
     )
 
+    suspend fun chapter(mode: Mode, bookId: String, itemId: String = ""): ReadChapter = get(
+        v1("modes", mode.id, "chapter")
+            .addQueryParameter("book", bookId)
+            .apply { if (itemId.isNotBlank()) addQueryParameter("item", itemId) },
+    )
+
+    suspend fun saveReadProgress(mode: Mode, progress: ReadProgress) {
+        post<ReadProgress, Unit>(v1("modes", mode.id, "progress"), progress)
+    }
+
     suspend fun play(request: PlayRequest): PlaySession = post(v1("play"), request)
 
     suspend fun closePlay(sessionId: String) {

@@ -111,6 +111,7 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
     val browserBarState = remember { BrowserBarState() }
     var sourcePage by remember { mutableStateOf("TVBox") }
     var showSettings by remember { mutableStateOf(false) }
+    var readingCard by remember { mutableStateOf<MediaCard?>(null) }
     val pushedHpp = com.pico.mydouyin.spatial.util.LanQuickPush.pendingHppUrl
     LaunchedEffect(pushedHpp) {
         if (!pushedHpp.isNullOrBlank()) {
@@ -123,11 +124,18 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
 
     val openCardInPlayer: (MediaCard, List<MediaCard>) -> Unit = { card, queue ->
         HoverPreviewManager.stop()
-        SpatialAppStore.playCard(card, queue)
-        navigator.openWindowContainer(
-            SpatialAppStore.PLAYER_WINDOW_ID,
-            SpatialAppStore.PLAYER_WINDOW_TAG,
-        )
+        val srcId = card.source.id.lowercase()
+        if (srcId == "fanqie" || srcId == "weread") {
+            showSettings = false
+            readingCard = card
+        } else {
+            readingCard = null
+            SpatialAppStore.playCard(card, queue)
+            navigator.openWindowContainer(
+                SpatialAppStore.PLAYER_WINDOW_ID,
+                SpatialAppStore.PLAYER_WINDOW_TAG,
+            )
+        }
     }
 
     Box(
@@ -180,6 +188,7 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
                                 .spatialHoverEffect()
                                 .clickable {
                                     showSettings = false
+                                    readingCard = null
                                     SpatialAppStore.selectPrimaryTab(tab)
                                 }
                                 .padding(horizontal = 12.dp),
@@ -299,7 +308,10 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
 
             // Main Body
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                if (showSettings) {
+                val activeBook = readingCard
+                if (activeBook != null) {
+                    ReaderWorkbench(card = activeBook, onClose = { readingCard = null })
+                } else if (showSettings) {
                     SettingsWorkbench(onClose = { showSettings = false })
                 } else when (selectedTab) {
                     PrimaryTab.BROWSER -> BrowserWorkbench(smbRefresh, openCardInPlayer, headerState = browserBarState)

@@ -484,6 +484,31 @@ data class SearchSection(
 data class SearchResponse(val sections: List<SearchSection> = emptyList())
 
 @Serializable
+data class ReadChapter(
+    val bookId: String = "",
+    val bookTitle: String = "",
+    val itemId: String = "",
+    val title: String = "",
+    val index: Int = 0,
+    val total: Int = 0,
+    val prevId: String = "",
+    val nextId: String = "",
+    val paragraphs: List<String> = emptyList(),
+    val paragraph: Int = 0,
+    val locked: Boolean = false,
+    val notice: String = "",
+    val bookStatus: String = "",
+)
+
+@Serializable
+data class ReadProgress(
+    val bookId: String,
+    val itemId: String,
+    val paragraph: Int = 0,
+    val offset: Int = 0,
+)
+
+@Serializable
 data class SuggestResponse(
     val suggestions: List<String> = emptyList(),
     val hot: List<String> = emptyList(),
