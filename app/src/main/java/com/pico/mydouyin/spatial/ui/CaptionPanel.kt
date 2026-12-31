@@ -67,6 +67,9 @@ internal fun CaptionOptions() {
                 SourceChoice(if(captions.japaneseTarget) "译成 · 日文" else "译成 · 中文",captions.japaneseTarget) {
                     captions.languages(target=!captions.japaneseTarget)
                 }
+                SourceChoice(if(captions.contextAware) "上下文 · 开" else "上下文 · 关",captions.contextAware) {
+                    captions.updateContextAware(!captions.contextAware)
+                }
             }
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 CaptionMode.entries.forEach { mode ->

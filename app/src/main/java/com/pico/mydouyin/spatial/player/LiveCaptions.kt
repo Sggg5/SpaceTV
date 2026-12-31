@@ -49,6 +49,12 @@ internal class LiveCaptions(
         private set
     var duckVideoAudio by mutableStateOf(preferences.getBoolean("duck_video",true))
         private set
+    var contextAware by mutableStateOf(preferences.getBoolean("context_aware",true))
+        private set
+    fun updateContextAware(enabled:Boolean) {
+        contextAware=enabled
+        preferences.edit().putBoolean("context_aware",enabled).apply()
+    }
     val speakStatus:String get() = speaker.status
     val speakVoiceLabel:String get() = CaptionSpeaker.VOICES[speakVoiceIndex].first
     private val speaker=CaptionSpeaker(context,scope) { ducking -> onDuckChanged(ducking && duckVideoAudio) }
@@ -186,9 +192,10 @@ internal class LiveCaptions(
                     if(samples!=null) {
                         val (text,lang)=withContext(Dispatchers.Default) { recognize(samples,language) }
                         if(text.isNotEmpty()) {
+                            val prevCue=cues.lastOrNull()
                             val cue=Cue(chunk.start,chunk.end,text)
                             cues.add(cue)
-                            if(mode!=CaptionMode.LOCAL) translate(cue,lang)
+                            if(mode!=CaptionMode.LOCAL) translate(cue,lang,prevCue)
                         }
                     }
                     readyUntil=chunk.end
@@ -292,10 +299,26 @@ internal class LiveCaptions(
         }
         return OfflineRecognizer(context.assets,cfg)
     }
-    private fun CoroutineScope.translate(cue:Cue,lang:String) {
+    private fun endsSentence(text:String):Boolean {
+        val last=text.trimEnd().lastOrNull() ?: return true
+        return last in setOf('。','！','？','.','!','?','…')
+    }
+    private fun shouldStitchContext(prev:Cue?,current:Cue):Boolean {
+        if(!contextAware || prev==null) return false
+        val gap=current.start-prev.end
+        if(gap<0 || gap>1600L) return false
+        if(prev.text.length>64 || current.text.length>80) return false
+        return !endsSentence(prev.text) || (current.text.length<=14 && gap<=1200L)
+    }
+    private fun extractTailSegment(raw:String):String? {
+        val parts=raw.split(Regex("\\s*[／/｜|]\\s*")).map { it.trim() }.filter { it.isNotEmpty() }
+        return if(parts.size>=2) parts.last() else null
+    }
+    private fun CoroutineScope.translate(cue:Cue,lang:String,prevCue:Cue?) {
         val target=if(japaneseTarget) "ja" else "zh-CN"
         if(lang==target) return
-        val key="$lang/$target/"+cue.text
+        val stitched=if(shouldStitchContext(prevCue,cue)) prevCue else null
+        val key=if(stitched!=null) "$lang/$target/ctx:${stitched.text.hashCode()}/${cue.text}" else "$lang/$target/"+cue.text
         cache.get(key)?.let {
             cue.translation=it
             if(speakEnabled && !japaneseTarget && it.isNotBlank()) {
@@ -310,7 +333,16 @@ internal class LiveCaptions(
                 if(!japaneseTarget) {
                     val pair=OfflineTranslator.detectSourcePair(cue.text,japaneseSpeech)
                     if(offlineMt.hasModel(pair)) {
-                        val localResult=withContext(Dispatchers.Default) { offlineMt.translate(cue.text,pair) }
+                        val localResult=withContext(Dispatchers.Default) {
+                            if(stitched!=null) {
+                                val combined="${stitched.text} / ${cue.text}"
+                                val out=offlineMt.translate(combined,pair)
+                                val tail=out?.let { extractTailSegment(it) }
+                                if(!tail.isNullOrBlank()) tail else offlineMt.translate(cue.text,pair)
+                            } else {
+                                offlineMt.translate(cue.text,pair)
+                            }
+                        }
                         if(!localResult.isNullOrBlank()) {
                             cache.put(key,localResult)
                             if(localResult!=cue.text) {
@@ -324,17 +356,25 @@ internal class LiveCaptions(
                     }
                 }
                 slots.withPermit {
-                    val url="https://api.mymemory.translated.net/get".toHttpUrl().newBuilder()
-                        .addQueryParameter("langpair","$lang|$target").addQueryParameter("q",cue.text).build()
-                    val call=http.newCall(Request.Builder().url(url).build())
-                    val translated=withContext(Dispatchers.IO) {
-                        call.execute().use { response ->
-                            check(response.isSuccessful)
-                            val json=JSONObject(response.body!!.string())
-                            check(json.optInt("responseStatus")==200 && !json.optBoolean("quotaFinished"))
-                            val value=json.getJSONObject("responseData").getString("translatedText")
-                            android.text.Html.fromHtml(value,0).toString().trim().also { check(it.isNotEmpty()) }
+                    suspend fun queryOnline(q:String):String {
+                        val url="https://api.mymemory.translated.net/get".toHttpUrl().newBuilder()
+                            .addQueryParameter("langpair","$lang|$target").addQueryParameter("q",q).build()
+                        val call=http.newCall(Request.Builder().url(url).build())
+                        return withContext(Dispatchers.IO) {
+                            call.execute().use { response ->
+                                check(response.isSuccessful)
+                                val json=JSONObject(response.body!!.string())
+                                check(json.optInt("responseStatus")==200 && !json.optBoolean("quotaFinished"))
+                                val value=json.getJSONObject("responseData").getString("translatedText")
+                                android.text.Html.fromHtml(value,0).toString().trim().also { check(it.isNotEmpty()) }
+                            }
                         }
+                    }
+                    val translated=if(stitched!=null) {
+                        val combined=queryOnline("${stitched.text} / ${cue.text}")
+                        extractTailSegment(combined) ?: queryOnline(cue.text)
+                    } else {
+                        queryOnline(cue.text)
                     }
                     cache.put(key,translated)
                     if(translated!=cue.text) {
