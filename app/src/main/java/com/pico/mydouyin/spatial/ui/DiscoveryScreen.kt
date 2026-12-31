@@ -880,7 +880,16 @@ internal fun SearchWorkbench(
                         SpatialAppStore.searchQuery = it
                         SpatialAppStore.loadSearchSuggestions()
                     },
-                    placeholder = { Text("输入关键词搜索抖音 / 红果短剧 / B站 / 直播 / TVBox", color = GlassInk) },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = {
+                        Text(
+                            "搜索抖音、红果短剧、B站、直播、TVBox、HGhub…",
+                            color = GlassSecondary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
                     onSearch = { SpatialAppStore.performSearch(SpatialAppStore.searchQuery) },
                 )
             }

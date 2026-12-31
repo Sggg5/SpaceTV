@@ -1,6 +1,8 @@
 package com.pico.mydouyin.spatial.util
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.google.zxing.BarcodeFormat
@@ -12,6 +14,16 @@ import java.net.NetworkInterface
 object QrCodeGenerator {
     fun generate(content: String, sizePx: Int = 420): ImageBitmap? {
         if (content.isBlank()) return null
+        // Hongguo (and some providers) return a pre-rendered QR code as a data:image/...;base64,... URI.
+        if (content.startsWith("data:image/", ignoreCase = true)) {
+            val comma = content.indexOf(',')
+            if (comma > 0 && content.substring(0, comma).contains("base64", ignoreCase = true)) {
+                return runCatching {
+                    val bytes = Base64.decode(content.substring(comma + 1), Base64.DEFAULT)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                }.getOrNull()
+            }
+        }
         return runCatching {
             val hints = mapOf(
                 EncodeHintType.MARGIN to 2,

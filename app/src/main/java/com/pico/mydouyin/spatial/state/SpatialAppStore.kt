@@ -52,6 +52,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
@@ -538,10 +539,39 @@ object SpatialAppStore {
         scope.launch {
             searchLoading = true
             searchError = null
-            runCatching { c.search(trimmed, searchModeFilter) }
+            val filter = searchModeFilter
+            runCatching { c.search(trimmed, filter) }
                 .onSuccess { resp ->
                     searchSections = resp.sections
                     searchLoading = false
+                    // When searching "全部", also query installed HGhub (HPP) sources in parallel.
+                    val ctx = appContext
+                    if (filter == null && ctx != null) {
+                        scope.launch(Dispatchers.IO) {
+                            val hppSections = runCatching {
+                                val repo = com.pico.mydouyin.spatial.ui.HppSources(ctx)
+                                val sources = repo.list()
+                                sources.mapNotNull { src ->
+                                    runCatching {
+                                        val (cards, _) = repo.browse(src, trimmed, null, timeoutSec = 12)
+                                        if (cards.isNotEmpty()) {
+                                            SearchSection(
+                                                source = Mode.of("hghub"),
+                                                kind = "hghub",
+                                                label = "HGhub · ${src.name}",
+                                                items = cards,
+                                            )
+                                        } else null
+                                    }.getOrNull()
+                                }
+                            }.getOrDefault(emptyList())
+                            if (hppSections.isNotEmpty() && searchQuery == trimmed && searchModeFilter == null) {
+                                withContext(Dispatchers.Main) {
+                                    searchSections = searchSections + hppSections
+                                }
+                            }
+                        }
+                    }
                 }
                 .onFailure { e ->
                     searchLoading = false
