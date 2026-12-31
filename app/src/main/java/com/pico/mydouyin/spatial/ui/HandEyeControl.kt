@@ -58,6 +58,8 @@ internal class HandEyeState(context: Context) {
 
     var gestureHint by mutableStateOf("")
         internal set
+    var gestureProgress by mutableStateOf<Float?>(null)
+        internal set
     internal var gestureHintSeq by mutableStateOf(0)
     internal fun showHint(text: String) {
         gestureHint = text
@@ -332,6 +334,7 @@ internal fun HandEyeController(
                                 val sign = if (deltaMs >= 0) "+" else ""
                                 val hint = "手势快进 $sign${deltaMs / 1000}s · ${formatDurationMs(target)}"
                                 state.gestureHint = hint
+                                state.gestureProgress = if (engine.durationMs > 0) (target.toFloat() / engine.durationMs).coerceIn(0f, 1f) else null
                             }
                             PinchDragAxis.VOL_Y -> {
                                 val am = audio ?: return@collectLatest
@@ -356,15 +359,19 @@ internal fun HandEyeController(
                             val target = tracker.pendingSeekMs
                             if (target >= 0L) {
                                 engine.seekTo(target)
+                                state.gestureProgress = if (engine.durationMs > 0) (target.toFloat() / engine.durationMs).coerceIn(0f, 1f) else null
                                 state.showHint("已跳转到 ${formatDurationMs(target)}")
                             } else {
                                 state.gestureHint = ""
+                                state.gestureProgress = null
                             }
                         }
                         PinchDragAxis.VOL_Y -> {
+                            state.gestureProgress = null
                             state.showHint(state.gestureHint.ifBlank { "音量已调整" })
                         }
                         PinchDragAxis.NONE -> {
+                            state.gestureProgress = null
                             if (heldMs <= 360L) {
                                 val wasPlaying = engine.isPlaying
                                 engine.togglePlayPause()

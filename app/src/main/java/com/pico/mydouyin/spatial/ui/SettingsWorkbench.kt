@@ -418,6 +418,53 @@ internal fun SettingsWorkbench(onClose: () -> Unit) {
             }
         }
 
+        // 5. Diagnostics & Cache
+        val offlineRoot = remember(context) { com.pico.mydouyin.spatial.player.OfflineTranslator.defaultRoot(context) }
+        val offlineMt = remember(offlineRoot) { com.pico.mydouyin.spatial.player.OfflineTranslator(offlineRoot) }
+        val rvmReady = remember(context) { com.pico.mydouyin.spatial.player.RvmMatting.isAvailable(context) }
+        val jaMtReady = remember(offlineMt) { offlineMt.hasModel("ja-zh") }
+        val enMtReady = remember(offlineMt) { offlineMt.hasModel("en-zh") }
+        var cacheNote by remember { mutableStateOf("") }
+        SettingsSectionCard(
+            title = "诊断与缓存",
+            subtitle = "版本 ${com.pico.mydouyin.spatial.BuildConfig.VERSION_NAME} · 快速检查本地组件就绪状态。",
+        ) {
+            val coreLabel = when (SpatialAppStore.coreState) {
+                is com.pico.mydouyin.spatial.state.CoreState.Ready -> "就绪"
+                is com.pico.mydouyin.spatial.state.CoreState.Booting -> "启动中"
+                is com.pico.mydouyin.spatial.state.CoreState.Error -> "异常"
+            }
+            Text(
+                text = "核心服务：$coreLabel  ·  RVM 512 抠像：${if (rvmReady) "就绪" else "未就绪"}  ·  离线翻译：日→中 ${if (jaMtReady) "✓" else "✗"} / 英→中 ${if (enMtReady) "✓" else "✗"}",
+                style = PicoTheme.typography.bodySmall,
+                color = GlassInk,
+            )
+            Text(
+                text = "手势权限：${if (handEye.handGranted) "已授权" else "未授权"}  ·  眼动权限：${if (handEye.eyeGranted) "已授权" else "未授权"}  ·  DeepSeek：${if (captions.deepseekEnabled && captions.deepseekConfigured) "已启用" else if (captions.deepseekConfigured) "已配置未启用" else "未配置"}",
+                style = PicoTheme.typography.bodySmall,
+                color = GlassSecondary,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SourceChoice("清理图片与临时缓存") {
+                    val freed = runCatching {
+                        val dir = context.cacheDir
+                        val before = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                        dir.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
+                        val after = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                        ((before - after).coerceAtLeast(0L) / 1024L / 1024f)
+                    }.getOrDefault(0f)
+                    cacheNote = "已释放约 %.1f MB 缓存".format(freed)
+                    SpatialAppStore.showToast(cacheNote)
+                }
+                if (cacheNote.isNotEmpty()) {
+                    Text(cacheNote, style = PicoTheme.typography.bodySmall, color = GlassSecondary)
+                }
+            }
+        }
+
         Spacer(Modifier.height(72.dp))
     }
 }

@@ -316,6 +316,7 @@ internal fun ProjectionScreen() {
         if (handEye.gestureHintSeq > 0 && handEye.gestureHint.isNotEmpty()) {
             delay(1150L)
             handEye.gestureHint = ""
+            handEye.gestureProgress = null
         }
     }
     LaunchedEffect(hintPanel, handEye.gestureHint) {
@@ -548,16 +549,34 @@ internal fun ProjectionScreen() {
             AttachmentPanel("captions",IntSize(1600,420),AttachmentPanelComponent.Alignment.CENTER) {
                 GlassTheme { CaptionLine(Modifier.fillMaxSize(),true) }
             }
-            AttachmentPanel("hint",IntSize(640,120),AttachmentPanelComponent.Alignment.CENTER) {
+            AttachmentPanel("hint",IntSize(640,140),AttachmentPanelComponent.Alignment.CENTER) {
                 val hint=handEye.gestureHint
+                val progress=handEye.gestureProgress
                 if(hint.isNotEmpty()) {
                     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
-                        Box(
+                        Column(
                             Modifier
-                                .background(Color(0xCC111622),RoundedCornerShape(999.dp))
+                                .background(Color(0xCC111622),RoundedCornerShape(20.dp))
                                 .padding(horizontal=22.dp,vertical=10.dp),
+                            horizontalAlignment=Alignment.CenterHorizontally,
+                            verticalArrangement=Arrangement.spacedBy(8.dp),
                         ) {
                             Text(hint,color=Color.White)
+                            if(progress!=null) {
+                                Box(
+                                    Modifier
+                                        .width(260.dp)
+                                        .height(6.dp)
+                                        .background(Color(0x44FFFFFF),RoundedCornerShape(999.dp)),
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth(progress.coerceIn(0.01f,1f))
+                                            .height(6.dp)
+                                            .background(Color.White,RoundedCornerShape(999.dp)),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
