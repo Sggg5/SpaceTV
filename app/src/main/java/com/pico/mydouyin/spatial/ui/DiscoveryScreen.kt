@@ -219,9 +219,13 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
             DiscoveryHeader(
                 selectedTab = selectedTab,
                 sourcePage = sourcePage,
-                onSelectSourcePage = { sourcePage = it },
+                onSelectSourcePage = {
+                    showSettings = false
+                    sourcePage = it
+                },
                 libraryTab = libraryTab,
                 onSelectLibraryTab = {
+                    showSettings = false
                     libraryTab = it
                     libraryPrefs.edit().putString("tab", it).apply()
                 },
@@ -233,6 +237,7 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
                     )
                 },
                 onRefresh = {
+                    showSettings = false
                     when {
                         selectedTab == PrimaryTab.SMB -> smbRefresh++
                         selectedTab == PrimaryTab.TVBOX && sourcePage == "HGhub" -> hppRefresh++
@@ -240,7 +245,7 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
                     }
                 },
                 settingsOpen = showSettings,
-                onToggleSettings = { showSettings = !showSettings },
+                onToggleSettings = { showSettings = true },
             )
 
             // Core status / error banner
