@@ -252,6 +252,15 @@ internal fun ProjectionScreen() {
     var sliderDragging by remember { mutableStateOf(false) }
     var leftSideActive by remember { mutableStateOf(false) }
     var rightSideActive by remember { mutableStateOf(false) }
+    val handEyeContext = LocalContext.current
+    val handEye = remember(handEyeContext) { HandEyeState(handEyeContext) }
+    HandEyeController(
+        state = handEye,
+        hudVisible = hudVisible,
+        cinema = frame != null,
+        dragLocked = sliderDragging || leftSideActive || rightSideActive,
+        onShowHud = { hudVisible = it },
+    )
     LaunchedEffect(frame != null, sides.home, sides.details) {
         if (frame == null || !sides.home) leftSideActive = false
         if (frame == null || !sides.details) rightSideActive = false
@@ -523,7 +532,7 @@ internal fun ProjectionScreen() {
             }
             AttachmentPanel("controls",style=if(frame!=null) cinemaPanelStyle else AttachmentPanelStyle(cornerRadius=26.dp),alignment=AttachmentPanelComponent.Alignment.TOP_CENTER) {
                 ProjectionPanelTheme(frame!=null) {
-                    ProjectionControls(sides,placement,::place,route,strength,{ packing,enable ->
+                    ProjectionControls(sides,placement,::place,route,strength,handEye,{ packing,enable ->
                         manualPacking=true
                         val allowEnable=enable && !disallowConvert3d
                         if(enable && disallowConvert3d) Store.showToast("8K / VR180 视频不支持转 3D")
@@ -769,15 +778,15 @@ internal fun FullWidthSeekBar(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,place:(CinemaPlacement)->Unit,route:StereoRoute,strength:PicoStrengthControl,choose3D:(Packing,Boolean)->Unit,v:ViewSpec,set:(ViewSpec)->Unit,center:()->Unit,exit:()->Unit,visible:Boolean,show:(Boolean)->Unit,onSliderDragging:(Boolean)->Unit) {
+private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,place:(CinemaPlacement)->Unit,route:StereoRoute,strength:PicoStrengthControl,handEye:HandEyeState,choose3D:(Packing,Boolean)->Unit,v:ViewSpec,set:(ViewSpec)->Unit,center:()->Unit,exit:()->Unit,visible:Boolean,show:(Boolean)->Unit,onSliderDragging:(Boolean)->Unit) {
     val engine=Store.playbackEngine
     var menu by remember { mutableStateOf("") }
     var drag by remember { mutableStateOf<Float?>(null) }
     var pressed by remember { mutableStateOf(false) }
     val duration=engine.durationMs
     LaunchedEffect(drag!=null,pressed) { onSliderDragging(drag!=null || pressed) }
-    LaunchedEffect(visible,engine.isPlaying,pressed,drag!=null,menu) {
-        if(visible && menu.isEmpty() && engine.isPlaying && !pressed && drag==null) {
+    LaunchedEffect(visible,engine.isPlaying,pressed,drag!=null,menu,handEye.gazingAtHud) {
+        if(visible && menu.isEmpty() && engine.isPlaying && !pressed && drag==null && !handEye.gazingAtHud) {
             delay(4000L)
             show(false)
         }
@@ -909,6 +918,8 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                         }
                     }
                 }
+            } else if(menu=="handeye") {
+                HandEyeMenu(handEye) { menu="" }
             } else if(menu=="comfort" || menu=="align" || menu=="more") {
                 ViewingComfort(v,set,center,menu) { menu=it }
             }
@@ -954,6 +965,9 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                     SourceChoice("舒适",menu=="comfort" || menu=="align" || menu=="more") {
                         menu=if(menu=="comfort" || menu=="align" || menu=="more") "" else "comfort"
                     }
+                }
+                SourceChoice("手眼",menu=="handeye") {
+                    menu=if(menu=="handeye") "" else "handeye"
                 }
                 Spacer(Modifier.width(1.dp).height(24.dp).align(Alignment.CenterVertically).background(GlassInk.copy(alpha=.18f)))
                 SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_exit,"退出",false,exit)

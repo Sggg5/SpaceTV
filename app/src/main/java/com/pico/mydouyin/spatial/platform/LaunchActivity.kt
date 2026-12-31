@@ -45,6 +45,13 @@ class LaunchActivity : SpatialLaunchActivity() {
             activity.requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO),4204)
             return true
         }
+        val handEyePermissionResult = androidx.compose.runtime.mutableIntStateOf(0)
+        fun requestHandEye(permissions:Array<String>):Boolean {
+            val activity=current?.get() ?: return false
+            if(permissions.isEmpty()) return true
+            activity.requestPermissions(permissions,4205)
+            return true
+        }
     }
     private var screenOffReceiver: BroadcastReceiver? = null
 
@@ -71,6 +78,7 @@ class LaunchActivity : SpatialLaunchActivity() {
     override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray) {
         super.onRequestPermissionsResult(requestCode,permissions,grantResults)
         if(requestCode==4202) LibraryPicker.permissionResult.value++
+        if(requestCode==4205) handEyePermissionResult.intValue++
     }
     @Deprecated("Deprecated in Android")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
