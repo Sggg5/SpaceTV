@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -212,25 +213,12 @@ internal fun SmbTile(
             when {
                 bitmap!=null -> Image(bitmap.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
                 video -> Text("▶",color=Color.White)
-                isFolder==true -> Box(Modifier.size(78.dp,57.dp)) {
-                    Box(Modifier.size(35.dp,20.dp).background(Color(0xFFEAA039),RoundedCornerShape(6.dp)))
-                    Box(Modifier.align(Alignment.BottomCenter).size(78.dp,48.dp)
-                        .background(Color(0xFFFFC556),RoundedCornerShape(7.dp)))
-                    Box(Modifier.align(Alignment.BottomCenter).size(78.dp,39.dp)
-                        .background(Color(0xFFFFDA80),RoundedCornerShape(7.dp)))
-                }
-                entry==null -> Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                isFolder==true || entry!=null -> ModernFolderIcon()
+                else -> Column(horizontalAlignment=Alignment.CenterHorizontally) {
                     Box(Modifier.size(82.dp,52.dp).background(Color(0xFF354D69),RoundedCornerShape(7.dp))
                         .padding(4.dp).background(Color(0xFF85CAFF),RoundedCornerShape(4.dp)))
                     Box(Modifier.size(12.dp,7.dp).background(Color(0xFF526579)))
                     Box(Modifier.size(40.dp,4.dp).background(Color(0xFF354D69),RoundedCornerShape(2.dp)))
-                }
-                else -> Box(Modifier.size(78.dp,57.dp)) {
-                    Box(Modifier.size(35.dp,20.dp).background(Color(0xFFEAA039),RoundedCornerShape(6.dp)))
-                    Box(Modifier.align(Alignment.BottomCenter).size(78.dp,48.dp)
-                        .background(Color(0xFFFFC556),RoundedCornerShape(7.dp)))
-                    Box(Modifier.align(Alignment.BottomCenter).size(78.dp,39.dp)
-                        .background(Color(0xFFFFDA80),RoundedCornerShape(7.dp)))
                 }
             }
             if(previewKey!=null && HoverPreviewManager.activeKey==previewKey) {
@@ -259,5 +247,29 @@ internal fun SmbTile(
         Spacer(Modifier.height(8.dp))
         Text(title,color=GlassInk,maxLines=1,overflow=TextOverflow.Ellipsis)
         Text(detail,color=GlassSecondary,maxLines=1,overflow=TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun ModernFolderIcon() {
+    val dark = com.pico.mydouyin.spatial.state.SpatialAppStore.nightMode
+    val backTab = if (dark) Color(0xFF6B778D) else Color(0xFF9EA8B8)
+    val frontTop = if (dark) Color(0xFFA7B3C7) else Color(0xFFDCE2EC)
+    val frontBottom = if (dark) Color(0xFF7B879D) else Color(0xFFB5BFCF)
+    val rim = if (dark) Color(0x55FFFFFF) else Color(0x88FFFFFF)
+    Box(Modifier.size(74.dp, 54.dp)) {
+        Box(
+            Modifier
+                .size(32.dp, 18.dp)
+                .background(backTab, RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp)),
+        )
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .size(74.dp, 46.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Brush.verticalGradient(listOf(frontTop, frontBottom)))
+                .border(1.dp, rim, RoundedCornerShape(10.dp)),
+        )
     }
 }
