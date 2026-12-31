@@ -47,6 +47,7 @@ fun AuthCompanionSection(modifier: Modifier = Modifier) {
     var manualHost by remember { mutableStateOf("") }
     var manualPort by remember { mutableStateOf("43220") }
     var manualCode by remember { mutableStateOf("") }
+    var companionExpanded by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -128,8 +129,16 @@ fun AuthCompanionSection(modifier: Modifier = Modifier) {
                 }
             }
 
+            if (selectedMode == Mode.DOUYIN && authStatus?.signedIn != true) {
+                Text(
+                    text = "提示：若抖音扫码提示异常或一直无响应，推荐使用下方「手机扫码助手（/remote）」导入 Cookie，更稳定。",
+                    style = PicoTheme.typography.bodySmall,
+                    color = GlassSecondary,
+                )
+            }
+
             val qrContent = qrStart?.qrUrl.orEmpty().ifBlank { qrStart?.verificationUrl.orEmpty() }
-            val qrBitmap = remember(qrContent) { QrCodeGenerator.generate(qrContent, 360) }
+            val qrBitmap = remember(qrContent) { QrCodeGenerator.generate(qrContent, 440) }
             if (qrBitmap != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -140,10 +149,10 @@ fun AuthCompanionSection(modifier: Modifier = Modifier) {
                         bitmap = qrBitmap,
                         contentDescription = "登录二维码",
                         modifier = Modifier
-                            .size(168.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .size(220.dp)
+                            .clip(RoundedCornerShape(14.dp))
                             .background(Color.White)
-                            .padding(6.dp),
+                            .padding(8.dp),
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (!qrStart?.userCode.isNullOrBlank()) {
@@ -222,7 +231,7 @@ fun AuthCompanionSection(modifier: Modifier = Modifier) {
             }
         }
 
-        // 3. LAN Companion Sync Card
+        // 3. LAN Companion Sync Card (collapsed by default)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -232,130 +241,153 @@ fun AuthCompanionSection(modifier: Modifier = Modifier) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { companionExpanded = !companionExpanded },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "客厅伴侣同步（桌面端 / NAS Docker）",
-                    style = PicoTheme.typography.titleMedium,
-                    color = GlassInk,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { SpatialAppStore.discoverCompanions() },
-                        size = ButtonDefaults.Small,
-                    ) {
-                        Text(if (SpatialAppStore.companionLoading) "扫描中..." else "扫描局域网", color = GlassInk)
-                    }
-                    if (companionStatus?.paired == true) {
-                        Button(
-                            onClick = { SpatialAppStore.syncCompanionNow() },
-                            size = ButtonDefaults.Small,
-                        ) {
-                            Text("立即同步", color = GlassInk)
-                        }
-                        Button(
-                            onClick = { SpatialAppStore.unpairCompanion() },
-                            size = ButtonDefaults.Small,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0x44FF4D4D),
-                                contentColor = GlassInk,
-                            ),
-                        ) {
-                            Text("解绑", color = GlassInk)
-                        }
-                    }
-                }
-            }
-
-            if (companionStatus?.paired == true) {
-                Text(
-                    text = "已配对：${companionStatus.peerName.ifBlank { companionStatus.host }}（${if (companionStatus.online) "在线" else "离线"}）${if (companionStatus.lastSyncAt.isNotBlank()) " · 上次同步 ${companionStatus.lastSyncAt}" else ""}",
-                    style = PicoTheme.typography.bodySmall,
-                    color = Color(0xFF8BE8C3),
-                )
-            }
-
-            if (!SpatialAppStore.companionMessage.isNullOrBlank()) {
-                Text(
-                    text = SpatialAppStore.companionMessage.orEmpty(),
-                    style = PicoTheme.typography.bodySmall,
-                    color = GlassSecondary,
-                )
-            }
-
-            SpatialAppStore.discoveredPeers.forEach { peer ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0x22FFFFFF))
-                        .spatialHoverEffect()
-                        .clickable {
-                            manualHost = peer.host
-                            manualPort = peer.port.toString()
-                        }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "${peer.name.ifBlank { "MyDouyin Companion" }} (${peer.host}:${peer.port})",
-                        style = PicoTheme.typography.bodySmall,
+                        text = "客厅伴侣同步（桌面端 / NAS Docker）",
+                        style = PicoTheme.typography.titleMedium,
                         color = GlassInk,
                     )
                     Text(
-                        text = "点击填入",
-                        style = PicoTheme.typography.labelSmall,
-                        color = Color(0xFF00569B),
+                        text = if (companionStatus?.paired == true) {
+                            "已配对：${companionStatus.peerName.ifBlank { companionStatus.host }}（${if (companionStatus.online) "在线" else "离线"}）"
+                        } else {
+                            "可选高级功能：未使用电脑端 / NAS 版 MyDouyin 时可忽略"
+                        },
+                        style = PicoTheme.typography.bodySmall,
+                        color = if (companionStatus?.paired == true) Color(0xFF8BE8C3) else GlassSecondary,
                     )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { companionExpanded = !companionExpanded },
+                        size = ButtonDefaults.Small,
+                    ) {
+                        Text(if (companionExpanded) "收起" else "展开", color = GlassInk)
+                    }
+                    if (companionExpanded) {
+                        Button(
+                            onClick = { SpatialAppStore.discoverCompanions() },
+                            size = ButtonDefaults.Small,
+                        ) {
+                            Text(if (SpatialAppStore.companionLoading) "扫描中..." else "扫描局域网", color = GlassInk)
+                        }
+                        if (companionStatus?.paired == true) {
+                            Button(
+                                onClick = { SpatialAppStore.syncCompanionNow() },
+                                size = ButtonDefaults.Small,
+                            ) {
+                                Text("立即同步", color = GlassInk)
+                            }
+                            Button(
+                                onClick = { SpatialAppStore.unpairCompanion() },
+                                size = ButtonDefaults.Small,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0x44FF4D4D),
+                                    contentColor = GlassInk,
+                                ),
+                            ) {
+                                Text("解绑", color = GlassInk)
+                            }
+                        }
+                    }
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(modifier = Modifier.weight(1.4f)) {
-                    TextField(
-                        value = manualHost,
-                        onValueChange = { manualHost = it },
-                        placeholder = { Text("伴侣 IP (如 192.168.31.10)", color = GlassInk) },
-                        singleLine = true,
+            if (companionExpanded) {
+                if (companionStatus?.paired == true && companionStatus.lastSyncAt.isNotBlank()) {
+                    Text(
+                        text = "上次同步：${companionStatus.lastSyncAt}",
+                        style = PicoTheme.typography.bodySmall,
+                        color = GlassSecondary,
                     )
                 }
-                Box(modifier = Modifier.weight(0.7f)) {
-                    TextField(
-                        value = manualPort,
-                        onValueChange = { manualPort = it },
-                        placeholder = { Text("43220", color = GlassInk) },
-                        singleLine = true,
+
+                if (!SpatialAppStore.companionMessage.isNullOrBlank()) {
+                    Text(
+                        text = SpatialAppStore.companionMessage.orEmpty(),
+                        style = PicoTheme.typography.bodySmall,
+                        color = GlassSecondary,
                     )
                 }
-                Box(modifier = Modifier.weight(0.9f)) {
-                    TextField(
-                        value = manualCode,
-                        onValueChange = { manualCode = it },
-                        placeholder = { Text("6位配对码", color = GlassInk) },
-                        singleLine = true,
-                    )
+
+                SpatialAppStore.discoveredPeers.forEach { peer ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0x22FFFFFF))
+                            .spatialHoverEffect()
+                            .clickable {
+                                manualHost = peer.host
+                                manualPort = peer.port.toString()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${peer.name.ifBlank { "MyDouyin Companion" }} (${peer.host}:${peer.port})",
+                            style = PicoTheme.typography.bodySmall,
+                            color = GlassInk,
+                        )
+                        Text(
+                            text = "点击填入",
+                            style = PicoTheme.typography.labelSmall,
+                            color = Color(0xFF00569B),
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.width(4.dp))
-                Button(
-                    onClick = {
-                        val port = manualPort.toIntOrNull() ?: 43220
-                        if (manualHost.isNotBlank() && manualCode.isNotBlank()) {
-                            SpatialAppStore.pairCompanion(manualHost, port, manualCode)
-                        }
-                    },
-                    size = ButtonDefaults.Small,
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("配对", color = GlassInk)
+                    Box(modifier = Modifier.weight(1.4f)) {
+                        TextField(
+                            value = manualHost,
+                            onValueChange = { manualHost = it },
+                            placeholder = { Text("伴侣 IP (如 192.168.31.10)", color = GlassInk) },
+                            singleLine = true,
+                        )
+                    }
+                    Box(modifier = Modifier.weight(0.7f)) {
+                        TextField(
+                            value = manualPort,
+                            onValueChange = { manualPort = it },
+                            placeholder = { Text("43220", color = GlassInk) },
+                            singleLine = true,
+                        )
+                    }
+                    Box(modifier = Modifier.weight(0.9f)) {
+                        TextField(
+                            value = manualCode,
+                            onValueChange = { manualCode = it },
+                            placeholder = { Text("6位配对码", color = GlassInk) },
+                            singleLine = true,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Button(
+                        onClick = {
+                            val port = manualPort.toIntOrNull() ?: 43220
+                            if (manualHost.isNotBlank() && manualCode.isNotBlank()) {
+                                SpatialAppStore.pairCompanion(manualHost, port, manualCode)
+                            }
+                        },
+                        size = ButtonDefaults.Small,
+                    ) {
+                        Text("配对", color = GlassInk)
+                    }
                 }
+                Spacer(modifier = Modifier.height(4.dp))
             }
-            Spacer(modifier = Modifier.height(4.dp))
         }
     }
 }

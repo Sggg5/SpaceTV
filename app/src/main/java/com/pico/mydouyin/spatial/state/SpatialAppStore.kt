@@ -933,9 +933,20 @@ object SpatialAppStore {
         qrPollJob?.cancel()
         qrPollJob = scope.launch {
             val intervalMs = (qr.pollIntervalSec.coerceAtLeast(2)) * 1000L
+            var consecutiveErrors = 0
             while (isActive) {
                 delay(intervalMs)
-                val poll = runCatching { c.qrPoll(mode, qr.sessionId) }.getOrNull() ?: continue
+                val pollRes = runCatching { c.qrPoll(mode, qr.sessionId) }
+                val poll = pollRes.getOrNull()
+                if (poll == null) {
+                    consecutiveErrors++
+                    if (consecutiveErrors >= 3) {
+                        val err = pollRes.exceptionOrNull()?.let { formatError(it) }.orEmpty()
+                        authMessage = "轮询登录状态失败${if (err.isNotBlank()) "（$err）" else ""}，可重新生成或用下方手机扫码助手导入 Cookie"
+                    }
+                    continue
+                }
+                consecutiveErrors = 0
                 qrPoll = poll
                 if (poll.qrUrl.isNotBlank() && poll.qrUrl != qrStart?.qrUrl) {
                     qrStart = qrStart?.copy(qrUrl = poll.qrUrl)
