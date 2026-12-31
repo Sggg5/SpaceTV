@@ -26,8 +26,8 @@ import okhttp3.Request
 import java.util.concurrent.ConcurrentHashMap
 
 object CoreImageLoader {
-    private const val MAX_DECODE_DIM = 520
-    private val cache = object : LruCache<String, ImageBitmap>(64 * 1024 * 1024) {
+    private const val MAX_DECODE_DIM = 960
+    private val cache = object : LruCache<String, ImageBitmap>(128 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ImageBitmap): Int =
             value.width * value.height * 4
     }
@@ -90,7 +90,7 @@ object CoreImageLoader {
         val outH = bounds.outHeight
         if (outW <= 0 || outH <= 0) return null
         var sample = 1
-        while (outW / sample > maxDim && outH / sample > maxDim) {
+        while (outW / (sample * 2) >= maxDim && outH / (sample * 2) >= maxDim) {
             sample *= 2
         }
         val opts = BitmapFactory.Options().apply {
