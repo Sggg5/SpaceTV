@@ -62,10 +62,12 @@ class SpatialPlaybackEngine(
     internal var videoColor by mutableStateOf(VideoColor.SDR)
         private set
 
+    private var activeVideoDecoderName: String? = null
+
     private fun updateVideoColor(exo:ExoPlayer) {
         val format = exo.videoFormat ?: return
         val info = format.colorInfo
-        videoColor = VideoColor.fromTrack(info?.colorTransfer,info?.colorSpace)
+        videoColor = VideoColor.fromTrack(info?.colorTransfer,info?.colorSpace,activeVideoDecoderName)
     }
 
     var videoWidth by mutableIntStateOf(0)
@@ -205,6 +207,17 @@ class SpatialPlaybackEngine(
             }
         })
 
+        exo.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            override fun onVideoDecoderInitialized(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                decoderName: String,
+                initializedTimestampMs: Long,
+                initializationDurationMs: Long,
+            ) {
+                activeVideoDecoderName = decoderName
+                updateVideoColor(exo)
+            }
+        })
         (projectionSurface ?: attachedSurface)?.let { exo.setVideoSurface(it) }
         val gain = currentSession?.volumeGain ?: 1f
         exo.volume = if (isMuted) 0f else (volume * gain * if (captionDucking) 0.10f else 1f).coerceIn(0f, 1f)
@@ -266,7 +279,8 @@ class SpatialPlaybackEngine(
             isBuffering = true
             positionMs = (session.resumePositionSec.coerceAtLeast(0)) * 1000L
             durationMs = (session.durationSec.coerceAtLeast(0)) * 1000L
-            videoColor = VideoColor.SDR
+            activeVideoDecoderName = null
+        videoColor = VideoColor.SDR
             videoWidth = 0
             videoHeight = 0
 

@@ -398,6 +398,14 @@ internal class StereoRenderer(
             }
             vec3 displayRGB(vec3 encoded){
                 if(sourceColor==0) return encoded;
+                if(sourceColor==4){
+                    // PICO Dolby Vision decoder outputs BT.2020 tone-mapped with gamma 2.16.
+                    vec3 lin=pow(max(encoded,0.),vec3(2.16));
+                    vec3 outRgb=clamp(vec3(dot(lin,vec3(1.660491,-.587641,-.072850)),
+                                           dot(lin,vec3(-.124550,1.132900,-.008350)),
+                                           dot(lin,vec3(-.018151,-.100579,1.118730))),0.,1.);
+                    return mix(12.92*outRgb,1.055*pow(outRgb,vec3(1./2.4))-.055,step(.0031308,outRgb));
+                }
                 vec3 v=toLinear(clamp(encoded,0.,1.));
                 // Linear BT.2020 to BT.709, with one common luminance shoulder for both eyes.
                 vec3 rgb=vec3(dot(v,vec3(1.660491,-.587641,-.072850)),
