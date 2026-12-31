@@ -29,15 +29,15 @@
   videos: []
 
 version:
-  name: "0.3.27-spatial"
-  notes: "0.3.27-spatial 更新内容：1）整体视觉对齐 PICO 系统 TV 审美：中性白金/深空磨砂玻璃、反白高对比悬浮导航坞、无边框编辑式分类栏、Bento 焦点推荐墙与白边悬停卡片；2）8K VR180 播放性能优化：零拷贝硬件直出、异步 MediaCodec 队列、96MB 缓冲、1MB SMB 读缓冲与轻量化球面网格；3）AI 实时听译新增纯离线中文语音朗读（支持 3 种音色、语速调节与原声自动压低）；4）内置浏览器支持 DeoVR 视频与 deovr:// 一键进入原生 VR 模式；5）新增 SMB 按名称/时间/大小排序、多开独立小窗（支持最多 5 个与沉浸模式联动）、SMB/TVBox/HGhub 悬停预览，以及小窗控制栏与资源库收藏图标化重构。"
+  name: "0.3.28-spatial"
+  notes: "0.3.28-spatial 更新内容：1）新增沉浸模式手势与眼动交互（轻捏播放/暂停、捏住左右拖快进/快退带视野内进度条浮标、捏住上下拖调音量、张开手掌开关控制栏、眼动看底部自动唤醒）及手柄射线指向屏幕时左右摇杆快进快退；2）退出沉浸模式改为无缝回到 2D 播放小窗继续播放；3）新增统一「设置」页面与一站式「手机扫码快传」（抖音/B站/红果 /remote 登录跳转、TVBox/HGhub 订阅源、DeepSeek API 多轮上下文翻译与测试连接、剪贴板文字、诊断与缓存）；4）RVM AI 抠像升级至 512×512 FP16 模型并重编动态尺寸桥接库；5）移植杜比视界（BT.2020 gamma 2.16）色彩校正；6）重构夸克网盘（原画失败自动回退 HLS 转码、Cookie 持久化、复用 SMB 现代磨砂卡片），更新 libmydouyin_core.so 至最新上游核心；7）新增空间阅读模式（支持番茄小说/微信读书搜索直读，护眼纸色/浅色/暗夜主题与字号调节）；8）修复红果短剧二维码 Base64 显示、全局搜索 HGhub 并行搜索及 key 冲突闪退、搜索过滤 YouTube/TikTok、大幅提升封面图清晰度并收紧 3D 自动识别防误判。"
   contact_email: ""
-  review_notes: "已根据审核意见移除内置浏览器「常用网站」中的 YouTube 导航入口。"
+  review_notes: "已移除内置浏览器常用网站及全局搜索结果中的 YouTube / TikTok 入口。"
 
 build:
   repo_url: "https://github.com/Sggg5/SpaceTV"
   repo_visibility: public
-  commit_sha: "c4c369c439d869395e0f18f54559530efe0d0f84"
+  commit_sha: "4296bd2f27c88430bb9be36bfac8b77ed08870e3"
   tech_stack: android_spatial
   ai_tool: custom
   ai_model: "Gemini"
