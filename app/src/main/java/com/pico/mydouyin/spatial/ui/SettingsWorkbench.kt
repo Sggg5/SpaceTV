@@ -1,6 +1,7 @@
 package com.pico.mydouyin.spatial.ui
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.layout.width
@@ -83,11 +84,17 @@ internal fun SettingsWorkbench(onClose: () -> Unit) {
     var modelInput by remember(captions.deepseekModel) { mutableStateOf(captions.deepseekModel) }
     var urlInput by remember(captions.deepseekBaseUrl) { mutableStateOf(captions.deepseekBaseUrl) }
 
+    val dark = SpatialAppStore.nightMode
+    val pageBg = if (dark) Color(0xAA0F131C) else Color(0xB8E6EAF0)
+    val inkPrimary = if (dark) Color(0xFFF5F7FB) else Color(0xFF11151E)
+    val inkMuted = if (dark) Color(0xFFC2CBD9) else Color(0xFF3E4756)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(pageBg, RoundedCornerShape(20.dp))
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 12.dp),
+            .padding(horizontal = 24.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Row(
@@ -96,8 +103,8 @@ internal fun SettingsWorkbench(onClose: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("设置", style = PicoTheme.typography.headlineSmall, color = GlassInk)
-                Text("字幕翻译、DeepSeek API、手势眼动与显示偏好", style = PicoTheme.typography.bodySmall, color = GlassSecondary)
+                Text("设置", style = PicoTheme.typography.headlineSmall, color = inkPrimary)
+                Text("字幕翻译、DeepSeek API、手势眼动与显示偏好", style = PicoTheme.typography.bodySmall, color = inkMuted)
             }
             SourceChoice("返回", true, onClose)
         }
@@ -475,17 +482,24 @@ private fun SettingsSectionCard(
     subtitle: String,
     content: @Composable () -> Unit,
 ) {
+    val dark = SpatialAppStore.nightMode
+    val cardBg = if (dark) Color(0xDC1B202C) else Color(0xF0F4F6FA)
+    val cardBorder = if (dark) Color(0x33FFFFFF) else Color(0x2214171F)
+    val titleColor = if (dark) Color(0xFFF5F7FB) else Color(0xFF11151E)
+    val subColor = if (dark) Color(0xFFC2CBD9) else Color(0xFF3E4756)
+    val shape = RoundedCornerShape(18.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(GlassButton.copy(alpha = if (SpatialAppStore.nightMode) 0.55f else 0.72f))
+            .clip(shape)
+            .background(cardBg)
+            .border(1.dp, cardBorder, shape)
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = PicoTheme.typography.titleMedium, color = GlassInk)
-            Text(subtitle, style = PicoTheme.typography.bodySmall, color = GlassSecondary)
+            Text(title, style = PicoTheme.typography.titleMedium, color = titleColor)
+            Text(subtitle, style = PicoTheme.typography.bodySmall, color = subColor)
         }
         content()
     }
