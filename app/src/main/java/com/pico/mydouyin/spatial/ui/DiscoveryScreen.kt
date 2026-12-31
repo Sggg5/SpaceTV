@@ -107,6 +107,7 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
     var libraryTab by remember { mutableStateOf(libraryPrefs.getString("tab", "影片") ?: "影片") }
     val browserBarState = remember { BrowserBarState() }
     var sourcePage by remember { mutableStateOf("TVBox") }
+    var showSettings by remember { mutableStateOf(false) }
     var smbRefresh by remember { mutableStateOf(0) }
     var hppRefresh by remember { mutableStateOf(0) }
 
@@ -167,7 +168,10 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
                                 .clip(RoundedCornerShape(30.dp))
                                 .background(if (active) TabBarActiveBg else Color.Transparent)
                                 .spatialHoverEffect()
-                                .clickable { SpatialAppStore.selectPrimaryTab(tab) }
+                                .clickable {
+                                    showSettings = false
+                                    SpatialAppStore.selectPrimaryTab(tab)
+                                }
                                 .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -228,6 +232,8 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
                         else -> SpatialAppStore.refreshCurrentTab()
                     }
                 },
+                settingsOpen = showSettings,
+                onToggleSettings = { showSettings = !showSettings },
             )
 
             // Core status / error banner
@@ -278,7 +284,9 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
 
             // Main Body
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                when (selectedTab) {
+                if (showSettings) {
+                    SettingsWorkbench(onClose = { showSettings = false })
+                } else when (selectedTab) {
                     PrimaryTab.BROWSER -> BrowserWorkbench(smbRefresh, openCardInPlayer, headerState = browserBarState)
                     PrimaryTab.SMB -> LibraryWorkbench(
                         refresh = smbRefresh,
@@ -360,6 +368,8 @@ private fun DiscoveryHeader(
     browserBarState: BrowserBarState,
     onOpenPlayer: () -> Unit,
     onRefresh: () -> Unit,
+    settingsOpen: Boolean,
+    onToggleSettings: () -> Unit,
 ) {
     val channels = SpatialAppStore.channels
     val selectedChannel = SpatialAppStore.selectedChannel
@@ -469,6 +479,13 @@ private fun DiscoveryHeader(
                     painter = painterResource(R.drawable.ic_refresh),
                     contentDescription = "刷新",
                     tint = GlassInk,
+                )
+            }
+            IconButton(onClick = onToggleSettings, size = IconButtonDefaults.Small) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_ctrl_settings),
+                    contentDescription = "设置",
+                    tint = if (settingsOpen) Color(0xFF4CA3FF) else GlassInk,
                 )
             }
         }
