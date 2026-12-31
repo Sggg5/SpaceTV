@@ -98,79 +98,26 @@ internal fun QuarkBrowser(refresh:Int,play:(MediaCard,List<MediaCard>)->Unit) {
         }
         Text(stack.joinToString("  /  ") { it.name },color=GlassInk,maxLines=2)
         if(status.isNotBlank()) Text(status,color=GlassSecondary)
-        val dark=SpatialAppStore.nightMode
-        val cardBg=if(dark) Color(0x22FFFFFF) else Color(0xB8FFFFFF)
-        val cardBorder=if(dark) Color(0x1EFFFFFF) else Color(0x1414171F)
-        val badgeBg=if(dark) Color(0x1FFFFFFF) else Color(0x1214171F)
-        val titleInk=GlassInk
-        val subInk=GlassSecondary
-        LazyVerticalGrid(GridCells.Adaptive(230.dp),Modifier.weight(1f),state=savedGrid(places.prefs,folder.id),
-            horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        LazyVerticalGrid(GridCells.Adaptive(210.dp),Modifier.weight(1f),state=savedGrid(places.prefs,folder.id),
+            horizontalArrangement=Arrangement.spacedBy(10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             items(entries,key={it.id}) { file ->
-                val shape=RoundedCornerShape(18.dp)
                 val place=mark(file)
-                val isFav=place in places.favorites
                 val resume=if(file.folder) null else com.pico.mydouyin.spatial.player.SmbProgress.label(context,quarkVideo(drive.placeId,file.id,folder.id,file.name).key)
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(142.dp)
-                        .clip(shape)
-                        .background(cardBg)
-                        .border(1.dp,cardBorder,shape)
-                        .spatialHoverEffect()
-                        .clickable {
-                            if(file.folder) stack=stack+file
-                            else {
-                                val videos=entries.filterNot { it.folder }
-                                val dir=QuarkFolder(folder.id,if(busy) page else if(more) page+1 else null)
-                                val queue=videos.map { drive.card(it,dir) }
-                                play(queue[videos.indexOf(file)],queue)
-                            }
-                        }
-                        .padding(14.dp),
-                    verticalArrangement=Arrangement.SpaceBetween,
+                val detail=if(file.folder) "文件夹" else resume ?: "夸克网盘 · ${file.name.substringAfterLast('.',"视频").uppercase().take(6)}"
+                SmbTile(
+                    title=file.name,
+                    detail=detail,
+                    isFavorite=place in places.favorites,
+                    onToggleFavorite={ places.toggle(place) },
+                    isFolder=file.folder,
                 ) {
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(badgeBg)
-                                .padding(horizontal=8.dp,vertical=4.dp),
-                        ) {
-                            Text(
-                                if(file.folder) "文件夹" else file.name.substringAfterLast('.',"视频").uppercase().take(6),
-                                style=PicoTheme.typography.labelSmall,
-                                color=subInk,
-                            )
-                        }
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(if(isFav) TabBarActiveBg else badgeBg)
-                                .clickable { places.toggle(place) }
-                                .padding(horizontal=9.dp,vertical=4.dp),
-                        ) {
-                            Text(
-                                if(isFav) "★" else "☆",
-                                style=PicoTheme.typography.labelMedium,
-                                color=if(isFav) TabBarActiveInk else subInk,
-                            )
-                        }
+                    if(file.folder) stack=stack+file
+                    else {
+                        val videos=entries.filterNot { it.folder }
+                        val dir=QuarkFolder(folder.id,if(busy) page else if(more) page+1 else null)
+                        val queue=videos.map { drive.card(it,dir) }
+                        play(queue[videos.indexOf(file)],queue)
                     }
-                    Text(
-                        file.name,
-                        style=PicoTheme.typography.bodyMedium,
-                        color=titleInk,
-                        maxLines=2,
-                        overflow=TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        if(file.folder) "打开目录 ›" else resume ?: "▶ 点击播放",
-                        style=PicoTheme.typography.labelSmall,
-                        color=subInk,
-                        maxLines=1,
-                    )
                 }
             }
             if(more && !busy) item { SourceChoice("加载更多") { page++ } }

@@ -166,10 +166,11 @@ internal fun SmbTile(
     coverAuth:String?=null,
     isFavorite:Boolean?=null,
     onToggleFavorite:(()->Unit)?=null,
+    isFolder:Boolean?=null,
     click:()->Unit
 ) {
     val ctx=LocalContext.current
-    val video=entry?.folder==false
+    val video=isFolder?.not() ?: (entry?.folder==false)
     val previewKey=remember(host?.host,entry?.path,video) {
         if(video && host!=null && entry!=null) HoverPreviewManager.smbKey(host,entry) else null
     }
@@ -211,6 +212,13 @@ internal fun SmbTile(
             when {
                 bitmap!=null -> Image(bitmap.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
                 video -> Text("▶",color=Color.White)
+                isFolder==true -> Box(Modifier.size(78.dp,57.dp)) {
+                    Box(Modifier.size(35.dp,20.dp).background(Color(0xFFEAA039),RoundedCornerShape(6.dp)))
+                    Box(Modifier.align(Alignment.BottomCenter).size(78.dp,48.dp)
+                        .background(Color(0xFFFFC556),RoundedCornerShape(7.dp)))
+                    Box(Modifier.align(Alignment.BottomCenter).size(78.dp,39.dp)
+                        .background(Color(0xFFFFDA80),RoundedCornerShape(7.dp)))
+                }
                 entry==null -> Column(horizontalAlignment=Alignment.CenterHorizontally) {
                     Box(Modifier.size(82.dp,52.dp).background(Color(0xFF354D69),RoundedCornerShape(7.dp))
                         .padding(4.dp).background(Color(0xFF85CAFF),RoundedCornerShape(4.dp)))
