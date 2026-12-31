@@ -1,9 +1,14 @@
 package com.pico.mydouyin.spatial.ui
 
+import androidx.compose.foundation.Image
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import com.pico.mydouyin.spatial.util.LanQuickPush
+import com.pico.mydouyin.spatial.util.QrCodeGenerator
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -95,6 +100,51 @@ internal fun SettingsWorkbench(onClose: () -> Unit) {
                 Text("字幕翻译、DeepSeek API、手势眼动与显示偏好", style = PicoTheme.typography.bodySmall, color = GlassSecondary)
             }
             SourceChoice("返回", true, onClose)
+        }
+
+        // 0. LAN Phone Quick-Push QR Card
+        val pushUrl = LanQuickPush.url
+        val pushQr = remember(pushUrl) { if (pushUrl.isNotBlank()) QrCodeGenerator.generate(pushUrl, 360) else null }
+        SettingsSectionCard(
+            title = "手机扫码快传（推荐）",
+            subtitle = "同一 Wi-Fi 下手机扫码一次搞定：抖音/B站登录跳转、TVBox/HGhub 订阅源、DeepSeek 密钥与剪贴板。",
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SourceChoice(
+                    label = if (pushUrl.isBlank()) "开启快传二维码" else "刷新二维码",
+                    active = pushUrl.isBlank(),
+                ) {
+                    if (pushUrl.isNotBlank()) LanQuickPush.stop()
+                    LanQuickPush.start(context)
+                }
+                if (pushUrl.isNotBlank()) {
+                    SourceChoice("关闭快传") { LanQuickPush.stop() }
+                }
+            }
+            if (pushQr != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Image(
+                        bitmap = pushQr,
+                        contentDescription = "手机快传二维码",
+                        modifier = Modifier
+                            .size(180.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White)
+                            .padding(6.dp),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(LanQuickPush.status.ifBlank { "同一 Wi-Fi 下扫码即可推送" }, color = GlassInk)
+                        Text(pushUrl, style = PicoTheme.typography.bodySmall, color = GlassSecondary)
+                    }
+                }
+            }
         }
 
         // 1. DeepSeek API Translation

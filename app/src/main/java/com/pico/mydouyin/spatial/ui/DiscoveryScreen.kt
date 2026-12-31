@@ -108,6 +108,13 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
     val browserBarState = remember { BrowserBarState() }
     var sourcePage by remember { mutableStateOf("TVBox") }
     var showSettings by remember { mutableStateOf(false) }
+    val pushedHpp = com.pico.mydouyin.spatial.util.LanQuickPush.pendingHppUrl
+    LaunchedEffect(pushedHpp) {
+        if (!pushedHpp.isNullOrBlank()) {
+            showSettings = false
+            sourcePage = "HGhub"
+        }
+    }
     var smbRefresh by remember { mutableStateOf(0) }
     var hppRefresh by remember { mutableStateOf(0) }
 

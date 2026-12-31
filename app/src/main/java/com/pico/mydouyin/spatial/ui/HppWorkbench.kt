@@ -186,6 +186,16 @@ internal fun HppWorkbench(refresh:Int,onPlay:(MediaCard,List<MediaCard>)->Unit) 
     LaunchedEffect(refresh,ready) {
         if(ready && !manage) selected?.let { browse(it,query) } ?: recommend()
     }
+    val pushedUrl=com.pico.mydouyin.spatial.util.LanQuickPush.pendingHppUrl
+    LaunchedEffect(ready,pushedUrl) {
+        if(ready && !pushedUrl.isNullOrBlank()) {
+            manage=true
+            input=pushedUrl
+            pending=HppPreview()
+            notice="已收到手机推送的订阅地址，点击下方「预览」即可导入"
+            com.pico.mydouyin.spatial.util.LanQuickPush.pendingHppUrl=null
+        }
+    }
     if(updating) {
         Text(progress.ifBlank { "正在准备更新…" },color=GlassInk)
         return
