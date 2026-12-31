@@ -87,7 +87,7 @@ private object FilmIndex {
     }
 }
 
-internal val LIBRARY_TABS = listOf("影片","SMB","DLNA","网盘","本地","目录管理","JavMaster")
+internal val LIBRARY_TABS = listOf("SMB","DLNA","网盘","本地","目录管理","JavMaster")
 
 @Composable
 internal fun LibraryWorkbench(
@@ -99,7 +99,10 @@ internal fun LibraryWorkbench(
     val c=LocalContext.current.applicationContext
     val index=FilmIndex
     val prefs=remember { c.getSharedPreferences("film-flags",Context.MODE_PRIVATE) }
-    var tab by remember { mutableStateOf(prefs.getString("tab","影片") ?: "影片") }
+    var tab by remember {
+        val saved = prefs.getString("tab","SMB") ?: "SMB"
+        mutableStateOf(if(saved in LIBRARY_TABS) saved else "SMB")
+    }
     var detail by remember { mutableStateOf<Film?>(null) }
     val activeTab = externalTab ?: tab
     fun setTab(next:String) {
@@ -124,7 +127,7 @@ internal fun LibraryWorkbench(
 
     fun add(root:String) {
         if(index.busy) return
-        setTab("影片"); query=""; filter="全部"; detail=null
+        setTab("SMB"); query=""; filter="全部"; detail=null
         index.scan(c,root)
     }
     LaunchedEffect(Unit) { index.load(c) }

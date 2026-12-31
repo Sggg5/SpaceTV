@@ -104,7 +104,10 @@ fun DiscoveryScreen(modifier: Modifier = Modifier) {
     val selectedTab = SpatialAppStore.selectedTab
     val ctx = LocalContext.current.applicationContext
     val libraryPrefs = remember { ctx.getSharedPreferences("film-flags", android.content.Context.MODE_PRIVATE) }
-    var libraryTab by remember { mutableStateOf(libraryPrefs.getString("tab", "影片") ?: "影片") }
+    var libraryTab by remember {
+        val saved = libraryPrefs.getString("tab", "SMB") ?: "SMB"
+        mutableStateOf(if (saved in LIBRARY_TABS) saved else "SMB")
+    }
     val browserBarState = remember { BrowserBarState() }
     var sourcePage by remember { mutableStateOf("TVBox") }
     var showSettings by remember { mutableStateOf(false) }
