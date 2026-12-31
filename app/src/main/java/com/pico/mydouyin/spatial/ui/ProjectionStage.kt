@@ -378,41 +378,35 @@ internal fun ProjectionScreen() {
             android.util.Log.i("Projection","Restore window $id/$tag -> $ok")
         }
     }
-    // Exiting the immersive stage ends the session: playback is stopped and the player window is
-    // dismissed, returning to the library window instead of resuming the video in a 2D window.
-    // Minimized windows can only be restored/closed while the stage is still alive (the SDK throws
+    // Exiting the immersive stage returns to the 2D player window (mini/window mode) with playback
+    // continuing seamlessly instead of stopping and closing the player.
+    // Minimized windows can only be restored while the stage is still alive (the SDK throws
     // "There is no stage open" after closeStage()), so everything happens before closeStage() runs.
-        val exit:()->Unit={
+    val exit:()->Unit={
         if(exiting.compareAndSet(false,true)) {
             engine.sourceProbe.entryHandled=true
-            val keepIds=setOf(Store.DISCOVERY_WINDOW_ID)+MiniPlayerManager.SLOTS
-            val dismissed=hidden.filter { it.first !in keepIds }
-            val restoreOnly=hidden.filter { it.first in MiniPlayerManager.SLOTS }
+            val items=hidden.toList()
             hidden.clear()
-            Store.stopPlayback()
+            // Detach the immersive stage surface so PlayerWindowScreen reclaims the video cleanly.
+            engine.attachProjection(null)
             Store.launchApp {
-                // The library window and popped-out mini players come back; player / drawer windows are restored then closed
-                // (closing works after restore) so they never reappear with a dead session.
                 val discoveryOk=runCatching { nav.restoreWindowContainer(Store.DISCOVERY_WINDOW_ID,null) }.getOrDefault(false)
                 android.util.Log.i("Projection","Restore window ${Store.DISCOVERY_WINDOW_ID}/null -> $discoveryOk")
-                restoreOnly.forEach { (id,tag) ->
+                var playerRestored=false
+                items.forEach { (id,tag) ->
+                    if(id==Store.DISCOVERY_WINDOW_ID) return@forEach
                     val restored=runCatching { nav.restoreWindowContainer(id,tag) }.getOrDefault(false)
-                    android.util.Log.i("Projection","Restore popout $id/$tag -> $restored")
-                }
-                MiniPlayerManager.resumeAfterImmersive()
-                dismissed.forEach { (id,tag) ->
-                    val restored=runCatching { nav.restoreWindowContainer(id,tag) }.getOrDefault(false)
+                    if(id==Store.PLAYER_WINDOW_ID) playerRestored=restored
                     android.util.Log.i("Projection","Restore window $id/$tag -> $restored")
                 }
-                delay(80L)
-                dismissed.forEach { (id,tag) ->
-                    val closed=runCatching { nav.closeWindowContainer(id,tag); true }.getOrDefault(false)
-                    android.util.Log.i("Projection","Close window $id/$tag -> $closed")
+                if(!playerRestored) {
+                    runCatching { nav.openWindowContainer(Store.PLAYER_WINDOW_ID,Store.PLAYER_WINDOW_TAG) }
                 }
-                delay(40L)
+                MiniPlayerManager.resumeAfterImmersive()
+                delay(60L)
                 nav.closeStage()
                 exiting.set(false)
-                android.util.Log.i("Projection","Stage closed")
+                android.util.Log.i("Projection","Stage closed -> returned to player window")
             }
         }
     }
