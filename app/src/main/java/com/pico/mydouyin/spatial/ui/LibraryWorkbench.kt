@@ -87,7 +87,7 @@ private object FilmIndex {
     }
 }
 
-internal val LIBRARY_TABS = listOf("SMB","DLNA","网盘","本地","目录管理","JavMaster")
+internal val LIBRARY_TABS = listOf("SMB","DLNA","网盘","本地")
 
 @Composable
 internal fun LibraryWorkbench(
