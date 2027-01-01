@@ -4,10 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.PorterDuff
 import android.graphics.Typeface
 import com.pico.mydouyin.spatial.player.ActiveDanmaku
-import com.pico.mydouyin.spatial.player.DanmakuLanes
 import com.pico.mydouyin.spatial.player.DanmakuSettings
 import com.pico.spatial.core.ecs.BoundingBox
 import com.pico.spatial.core.ecs.Entity
@@ -20,6 +18,7 @@ import com.pico.spatial.core.ecs.resource.MeshResource
 import com.pico.spatial.core.ecs.resource.TextureResource
 import com.pico.spatial.core.ecs.resource.UnlitMaterial
 import com.pico.spatial.core.math.Color4
+import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector2
 import com.pico.spatial.core.math.Vector3
 import kotlin.math.PI
@@ -27,60 +26,84 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-// Pulls the transparent danmaku mesh 0.5% closer to the viewer than the movie screen
-// (right between video and subtitles) so it hugs curved & flat cinema screens with zero z-fighting
-// and ZERO opaque AttachmentPanel backing quad.
-private const val DANMAKU_OVERLAY_PULL = 0.995f
+// Pulls each danmaku quad 4cm closer along the screen normal toward the viewer so it never
+// z-fights with either flat or curved cinema screens.
+private const val DANMAKU_NORMAL_OFFSET = 0.04f
+private const val DANMAKU_MAX_ACTIVE = 28
+private const val DANMAKU_FONT_PX = 64f
 
+private class DanmakuNode(
+    val entity: Entity,
+    val material: UnlitMaterial,
+    val texture: TextureResource,
+    val aspect: Float, // width / height of tight text bitmap
+) {
+    fun release(parent: Entity) {
+        runCatching { entity.enabled = false }
+        runCatching { parent.removeChild(entity) }
+        runCatching { texture.close() }
+        runCatching { material.close() }
+    }
+}
+
+/**
+ * Ultimate zero-redraw immersive danmaku renderer:
+ * - Renders each danmaku string ONCE at crisp native 64px bold outlined resolution into a tight
+ *   transparent GPU texture.
+ * - Updates ONLY TransformComponent (position + tangent quaternion + scale) every frame at full
+ *   90fps VSync along the flat or curved cinema cylinder -> ZERO per-frame Canvas draws, ZERO
+ *   per-frame Bitmap allocations, ZERO per-frame GPU texture uploads, and razor-sharp text!
+ */
 internal class DanmakuStageOverlay {
     val entity = Entity()
-    private val material = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
-        setCullingMode(MaterialCullingMode.NONE)
-        setDepthTest(true)
-        setDepthWrite(false)
-        setApplyToneMapping(false)
-        setBaseColor(Color4(1f, 1f, 1f, 0f))
-        toGlobal()
-    }
-    private var meshKey = ""
-    private var visible = false
-    private var activeTex: TextureResource? = null
-    private var prevTex: TextureResource? = null
-    private var reusableBitmap: Bitmap? = null
-    private var bitmapW = 0
-    private var bitmapH = 0
+    private val nodes = HashMap<String, DanmakuNode>()
+    private var sharedQuad: MeshResource? = null
+
+    private var spec: ViewSpec = ViewSpec(projection = Projection.CINEMA)
+    private var frame: CinemaFrame? = null
+    private var lastAlphaInt: Int = 255
 
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = Color.argb(210, 0, 0, 0)
+        color = Color.argb(225, 0, 0, 0)
+        strokeWidth = 7f
         strokeJoin = Paint.Join.ROUND
         strokeCap = Paint.Cap.ROUND
+        textSize = DANMAKU_FONT_PX
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
+        textSize = DANMAKU_FONT_PX
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
 
     fun setMesh(spec: ViewSpec, frame: CinemaFrame?, areaFraction: Float = 1f) {
-        val f = frame ?: return
-        val area = areaFraction.coerceIn(0.25f, 1f)
-        val key = "${spec.curveDeg}|${spec.zoom}|${spec.yaw}|${f.x}|${f.y}|${(area * 100).roundToInt()}"
-        if (key == meshKey) return
-        val model = buildDanmakuCurvedQuad(spec, f, area)
-        val mesh = MeshResource.createWithMeshModel(
-            model,
-            BoundingBox(center = Vector3(0f, 0f, 0f), halfExtent = Vector3(spec.radius * 2f)),
-            "DanmakuOverlay-$key",
-        )
-        val comp = entity.components[ModelComponent::class.java]
-        if (comp == null) {
-            entity.components.set(ModelComponent(mesh, material))
-            entity.components.set(TransformComponent())
-        } else {
-            comp.mesh = mesh
+        this.spec = spec
+        this.frame = frame
+        if (sharedQuad == null) {
+            val model = MeshModel(
+                positions = listOf(
+                    Vector3(-0.5f, -0.5f, 0f),
+                    Vector3(0.5f, -0.5f, 0f),
+                    Vector3(-0.5f, 0.5f, 0f),
+                    Vector3(0.5f, 0.5f, 0f),
+                ),
+                triangleIndices = listOf(0, 1, 2, 2, 1, 3),
+                normals = List(4) { Vector3(0f, 0f, 1f) },
+                uv0 = listOf(
+                    Vector2(0f, 0f),
+                    Vector2(1f, 0f),
+                    Vector2(0f, 1f),
+                    Vector2(1f, 1f),
+                ),
+            )
+            sharedQuad = MeshResource.createWithMeshModel(
+                model,
+                BoundingBox(center = Vector3(0f, 0f, 0f), halfExtent = Vector3(0.55f, 0.55f, 0.05f)),
+                "DanmakuUnitQuad",
+            )
         }
-        meshKey = key
     }
 
     fun update(
@@ -90,142 +113,158 @@ internal class DanmakuStageOverlay {
         settings: DanmakuSettings,
         aspect: Float,
     ) {
+        val f = frame ?: return
+        val quad = sharedQuad ?: return
         if (items.isEmpty()) {
             hide()
             return
         }
-        val ratio = aspect.coerceIn(0.45f, 3.0f)
-        // Render only the active top band (settings.area) at full 1920px width:
-        // razor-sharp Full HD text while keeping pixel count smaller than full 1440x810!
-        val longSide = 1920
-        val fullW = if (ratio >= 1f) longSide else (longSide * ratio).roundToInt().coerceAtLeast(640)
-        val fullH = if (ratio >= 1f) (longSide / ratio).roundToInt().coerceAtLeast(480) else longSide
+
+        val v = spec
+        val angle = v.yaw * PI.toFloat() / 180f
+        val c = cos(angle)
+        val s = sin(angle)
+        val distance = cinemaDistance
+        val half = cinemaHalfSize(v.zoom)
+        val halfWidth = f.x * half
+        val halfHeight = f.y * half
+        val fullWidth = halfWidth * 2f
+        val fullHeight = halfHeight * 2f
+        val halfAngle = (v.curveDeg.coerceIn(0, 160) * 0.5f) * PI.toFloat() / 180f
+        val radius = if (halfAngle > 0.001f) halfWidth / halfAngle else 0f
+
         val area = settings.area.coerceIn(0.25f, 1f)
-        val targetW = fullW
-        val targetH = (fullH * area).roundToInt().coerceAtLeast(240)
-        val bmp = if (reusableBitmap != null && bitmapW == targetW && bitmapH == targetH && !reusableBitmap!!.isRecycled) {
-            reusableBitmap!!
-        } else {
-            reusableBitmap?.let { if (!it.isRecycled) runCatching { it.recycle() } }
-            Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888).also {
-                reusableBitmap = it
-                bitmapW = targetW
-                bitmapH = targetH
-            }
-        }
-        val canvas = Canvas(bmp)
-        canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-
-        val textPx = (fullH * 0.044f * (settings.fontPercent / 100f)).coerceIn(28f, 68f)
-        strokePaint.textSize = textPx
-        strokePaint.strokeWidth = (textPx * 0.11f).coerceAtLeast(3.0f)
-        fillPaint.textSize = textPx
-        val alphaInt = settings.alpha(255).coerceIn(40, 255)
-        val maxAreaH = targetH.toFloat()
-        val rowCount = settings.rows(fullH.toFloat(), textPx).coerceAtLeast(4)
-        val rowH = (maxAreaH / rowCount).coerceAtLeast(textPx * 1.18f)
+        val fontNorm = (0.052f * (settings.fontPercent / 100f)).coerceIn(0.036f, 0.082f)
+        val itemWorldH = fullHeight * fontNorm
+        val rowCount = settings.rows(1080f, 1080f * fontNorm).coerceAtLeast(4)
+        val rowH = (fullHeight * area / rowCount).coerceAtLeast(itemWorldH * 1.16f)
         val travelSec = durationSec.coerceAtLeast(2.0)
+        val alphaF = settings.alpha(255).coerceIn(40, 255) / 255f
+        val alphaInt = (alphaF * 255f).roundToInt()
 
-        for (item in items) {
-            val row = item.lane
-            if (row < 0 || row >= rowCount) continue
-            val y = textPx * 1.05f + row * rowH
-            if (y > maxAreaH + textPx * 0.2f) continue
-            val textWidth = fillPaint.measureText(item.text)
+        // Track which IDs remain alive this frame.
+        val activeIds = HashSet<String>(minOf(items.size, DANMAKU_MAX_ACTIVE))
+        val limit = minOf(items.size, DANMAKU_MAX_ACTIVE)
+        for (idx in 0 until limit) {
+            val item = items[idx]
             val progress = ((clockSec - item.startSec) / travelSec).toFloat()
             if (progress < -0.05f || progress > 1.25f) continue
-            val x = targetW - progress * (targetW + textWidth)
-            val rgb = item.colorArgb or (0xFF shl 24)
-            strokePaint.alpha = (alphaInt * 0.85f).roundToInt()
-            fillPaint.color = (rgb and 0x00FFFFFF) or (alphaInt shl 24)
-            canvas.drawText(item.text, x, y, strokePaint)
-            canvas.drawText(item.text, x, y, fillPaint)
-        }
+            val row = item.lane
+            if (row < 0 || row >= rowCount) continue
 
-        val tex = TextureResource.create(bmp)
-        tex.toGlobal()
-        material.setBaseColorTexture(tex)
-        prevTex?.let { runCatching { it.close() } }
-        prevTex = activeTex
-        activeTex = tex
+            val id = item.id
+            activeIds.add(id)
+            val node = nodes[id] ?: createNode(item, quad, alphaF)?.also { nodes[id] = it } ?: continue
 
-        if (!visible) {
-            visible = true
-            material.setBaseColor(Color4(1f, 1f, 1f, 1f))
-        }
-    }
+            if (alphaInt != lastAlphaInt) {
+                node.material.setBaseColor(Color4(1f, 1f, 1f, alphaF))
+            }
 
-    fun hide() {
-        if (!visible) return
-        visible = false
-        material.setBaseColor(Color4(1f, 1f, 1f, 0f))
-    }
+            val itemWorldW = itemWorldH * node.aspect
+            val widthNorm = (itemWorldW / fullWidth).coerceAtLeast(0.01f)
+            // Center moves smoothly from just outside right edge (1 + w/2) to just past left edge (-w/2).
+            val u = 1f + widthNorm * 0.5f - progress * (1f + widthNorm)
+            val localY = halfHeight - (row + 0.5f) * rowH
 
-    fun release() {
-        visible = false
-        runCatching { prevTex?.close() }
-        runCatching { activeTex?.close() }
-        runCatching { material.close() }
-        reusableBitmap?.let { if (!it.isRecycled) runCatching { it.recycle() } }
-        prevTex = null
-        activeTex = null
-        reusableBitmap = null
-    }
-}
-
-private fun buildDanmakuCurvedQuad(v: ViewSpec, f: CinemaFrame, areaFraction: Float = 1f): MeshModel {
-    val k = DANMAKU_OVERLAY_PULL
-    val area = areaFraction.coerceIn(0.25f, 1f)
-    val angle = v.yaw * PI.toFloat() / 180f
-    val c = cos(angle)
-    val s = sin(angle)
-    val distance = cinemaDistance
-    val half = cinemaHalfSize(v.zoom)
-    val halfWidth = f.x * half
-    val halfAngle = (v.curveDeg.coerceIn(0, 160) * 0.5f) * PI.toFloat() / 180f
-    val segments = if (halfAngle > 0.001f) 64 else 1
-
-    val topY = f.y * half
-    val bottomY = topY - (2f * f.y * half * area)
-
-    val points = ArrayList<Vector3>(2 * (segments + 1))
-    val normals = ArrayList<Vector3>(2 * (segments + 1))
-    val textures = ArrayList<Vector2>(2 * (segments + 1))
-    val indices = ArrayList<Int>(segments * 6)
-
-    for (j in 0..1) {
-        val localY = if (j == 0) bottomY else topY
-        val t = if (j == 0) 0f else 1f
-        for (i in 0..segments) {
-            val fracU = i.toFloat() / segments
             val localX: Float
             val localZ: Float
             val nx: Float
             val nz: Float
+            val curveA: Float
             if (halfAngle > 0.001f) {
-                val radius = halfWidth / halfAngle
-                val a = (fracU * 2f - 1f) * halfAngle
-                localX = radius * sin(a)
-                localZ = radius * (1f - cos(a))
-                nx = -sin(a)
-                nz = cos(a)
+                curveA = (u * 2f - 1f) * halfAngle
+                localX = radius * sin(curveA)
+                localZ = radius * (1f - cos(curveA))
+                nx = -sin(curveA)
+                nz = cos(curveA)
             } else {
-                localX = (fracU * 2f - 1f) * halfWidth
+                curveA = 0f
+                localX = (u * 2f - 1f) * halfWidth
                 localZ = 0f
                 nx = 0f
                 nz = 1f
             }
-            val wz = localZ - distance
-            points.add(Vector3((localX * c - wz * s) * k, localY * k, (localX * s + wz * c) * k))
-            normals.add(Vector3(nx * c - nz * s, 0f, nx * s + nz * c))
-            textures.add(Vector2(fracU, t))
+
+            val px = localX + nx * DANMAKU_NORMAL_OFFSET
+            val pz = localZ - distance + nz * DANMAKU_NORMAL_OFFSET
+            val wx = px * c - pz * s
+            val wz = px * s + pz * c
+
+            // Normal (-sin(a), 0, cos(a)) rotated by screen yaw.
+            val rotY = -curveA - angle
+            val t = node.entity.components[TransformComponent::class.java]
+                ?: TransformComponent().also { node.entity.components.set(it) }
+            t.position = Vector3(wx, localY, wz)
+            t.quaternion = Quat(0f, sin(rotY * 0.5f), 0f, cos(rotY * 0.5f))
+            t.scaleVector = Vector3(itemWorldW, itemWorldH, 1f)
+            if (!node.entity.enabled) node.entity.enabled = true
+        }
+        lastAlphaInt = alphaInt
+
+        // Release any nodes that scrolled off or left the visible window.
+        val iter = nodes.entries.iterator()
+        while (iter.hasNext()) {
+            val entry = iter.next()
+            if (entry.key !in activeIds) {
+                entry.value.release(entity)
+                iter.remove()
+            }
         }
     }
-    val stride = segments + 1
-    for (i in 0 until segments) {
-        val a = i
-        val b = a + stride
-        indices.addAll(listOf(a, a + 1, b, b, a + 1, b + 1))
+
+    private fun createNode(item: ActiveDanmaku, quad: MeshResource, alphaF: Float): DanmakuNode? {
+        val text = item.text.trim()
+        if (text.isEmpty()) return null
+        val fm = fillPaint.fontMetrics
+        val textW = fillPaint.measureText(text).coerceAtLeast(16f)
+        val pad = 10f
+        val bmpW = (textW + pad * 2f).roundToInt().coerceIn(32, 2048)
+        val bmpH = ((fm.descent - fm.ascent) + pad * 2f).roundToInt().coerceIn(32, 160)
+        val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val baseline = pad - fm.ascent
+        val rgb = item.colorArgb or (0xFF shl 24)
+        fillPaint.color = rgb
+        canvas.drawText(text, pad, baseline, strokePaint)
+        canvas.drawText(text, pad, baseline, fillPaint)
+
+        val tex = TextureResource.create(bmp)
+        tex.toGlobal()
+        bmp.recycle()
+
+        val mat = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+            setCullingMode(MaterialCullingMode.NONE)
+            setDepthTest(true)
+            setDepthWrite(false)
+            setApplyToneMapping(false)
+            setBaseColorTexture(tex)
+            setBaseColor(Color4(1f, 1f, 1f, alphaF))
+            toGlobal()
+        }
+        val child = Entity().apply {
+            components.set(ModelComponent(quad, mat))
+            components.set(TransformComponent())
+            enabled = false
+        }
+        entity.addChild(child)
+        return DanmakuNode(
+            entity = child,
+            material = mat,
+            texture = tex,
+            aspect = bmpW.toFloat() / bmpH.toFloat(),
+        )
     }
-    return MeshModel(positions = points, triangleIndices = indices, normals = normals, uv0 = textures)
+
+    fun hide() {
+        if (nodes.isEmpty()) return
+        for (node in nodes.values) {
+            node.release(entity)
+        }
+        nodes.clear()
+    }
+
+    fun release() {
+        hide()
+        sharedQuad = null
+    }
 }

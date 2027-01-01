@@ -1000,12 +1000,9 @@ internal fun ProjectionScreen() {
         runCatching { danmakuOverlay.setMesh(geometry,frame,engine.danmakuSettings.area) }
             .onFailure { android.util.Log.w("Projection","Danmaku overlay mesh failed",it) }
         val dEngine=engine.danmakuEngine
-        var lastRenderNs=0L
         while(true) {
-            val frameNs=withFrameNanos { it }
-            // Full VSync-locked ~60fps (11ms floor keeps 90Hz headsets smooth without double-uploading).
-            if(frameNs-lastRenderNs<11_000_000L) continue
-            lastRenderNs=frameNs
+            withFrameNanos { }
+            // Zero-redraw per-item GPU entities: safe and silky at full native 90fps VSync!
             val items=dEngine.visibleItems
             if(items.isEmpty()) {
                 danmakuOverlay.hide()
