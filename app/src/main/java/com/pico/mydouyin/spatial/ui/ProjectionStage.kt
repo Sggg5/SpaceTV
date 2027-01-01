@@ -841,33 +841,14 @@ internal fun ProjectionScreen() {
                         if(enable && disallowConvert3d) Store.showToast("8K / VR180 视频不支持转 3D")
                         if(allowEnable!=sides.conversion) {
                             scanExpandTo3D=allowEnable
+                            scanTrigger++
                             handEye.gestureHint=if(allowEnable) "正在转化为空间 3D..." else "正在切回 2D..."
                             handEye.gestureProgress=null
                             handEye.gestureHintSeq++
-                            val rendererNow=adjuster
-                            fun startTransition() {
-                                scanTrigger++
-                                scope.launch {
-                                    delay(55L)
-                                    sides.conversion=allowEnable
-                                    prefs.edit().putBoolean("convert3d",allowEnable).putString("cinemaPacking",packing.name).apply()
-                                    view=view.copy(packing=packing,eyes=EyeCorrection(glow=view.eyes.glow,enhance=view.eyes.enhance,interp=view.eyes.interp,interpMode=view.eyes.interpMode))
-                                }
-                            }
-                            if(rendererNow!=null) {
-                                rendererNow.captureSnapshot { bmp ->
-                                    scanSweep.setFreezeFrame(bmp)
-                                    runCatching { scanSweep.update(0.01f,allowEnable) }
-                                    startTransition()
-                                }
-                            } else {
-                                startTransition()
-                            }
-                        } else {
-                            sides.conversion=allowEnable
-                            prefs.edit().putBoolean("convert3d",allowEnable).putString("cinemaPacking",packing.name).apply()
-                            view=view.copy(packing=packing,eyes=EyeCorrection(glow=view.eyes.glow,enhance=view.eyes.enhance,interp=view.eyes.interp,interpMode=view.eyes.interpMode))
                         }
+                        sides.conversion=allowEnable
+                        prefs.edit().putBoolean("convert3d",allowEnable).putString("cinemaPacking",packing.name).apply()
+                        view=view.copy(packing=packing,eyes=EyeCorrection(glow=view.eyes.glow,enhance=view.eyes.enhance,interp=view.eyes.interp,interpMode=view.eyes.interpMode))
                     },view,{
                         if(it.projection==Projection.CINEMA && it.eyes.glow!=view.eyes.glow && view.projection==Projection.CINEMA)
                             prefs.edit().putFloat("glow",it.eyes.glow).apply()
@@ -1047,15 +1028,15 @@ internal fun ProjectionScreen() {
                 else -> release()
             }
         }
-        present()
+        // Double-buffered atomic 1-VSync flip: keep the old VideoMaterial + SurfaceRenderTexture
+        // live on screen until the replacement's VERY FIRST frame fires onPresented -> ZERO black flash!
+        if(displayed.material==null || renderer==null) present()
         onDispose {
             obsolete=true
             adjuster=null
-            // ALWAYS detach MediaCodec from the old surface BEFORE abandoning SurfaceTexture /
-            // stopping NativeStereoOutput (whether leaving FLAT, PICO, or AI) to prevent
-            // BufferQueue abandoned -> MediaCodec CodecException 0x80000000 black screen.
-            engine.attachProjection(null)
-            if(displayed.material===material) displayed.clear() else release()
+            // Only release immediately if this material was NEVER presented; otherwise keep it
+            // live (and its BufferQueue alive!) until the new pipeline's first frame flips in!
+            if(displayed.material!==material) release()
         }
     }
 }
