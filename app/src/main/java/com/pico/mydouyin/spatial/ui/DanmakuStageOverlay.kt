@@ -37,10 +37,12 @@ private class DanmakuNode(
     val material: UnlitMaterial,
     val texture: TextureResource,
     val aspect: Float, // width / height of tight text bitmap
+    val customMesh: MeshResource? = null,
 ) {
     fun release(parent: Entity) {
         runCatching { entity.enabled = false }
         runCatching { parent.removeChild(entity) }
+        runCatching { customMesh?.close() }
         runCatching { texture.close() }
         runCatching { material.close() }
     }
@@ -61,6 +63,7 @@ internal class DanmakuStageOverlay {
 
     private var spec: ViewSpec = ViewSpec(projection = Projection.CINEMA)
     private var frame: CinemaFrame? = null
+    private var lastCurveKey: String = ""
     private var lastAlphaInt: Int = 255
     private var drawOrderGroup: com.pico.spatial.core.ecs.DrawOrderGroup? = null
     private var drawOrderBase: Int = 10
@@ -154,6 +157,13 @@ internal class DanmakuStageOverlay {
         val alphaF = if (settings.transparency <= 10) 1f else settings.alpha(255).coerceIn(60, 255) / 255f
         val alphaInt = (alphaF * 255f).roundToInt()
 
+        val curveKey = "${v.curveDeg}|${v.zoom}|${f.x}|${f.y}"
+        if (curveKey != lastCurveKey && lastCurveKey.isNotEmpty()) {
+            // Curvature/size changed: recreate nodes so every danmaku bends to match the new arc.
+            hide()
+        }
+        lastCurveKey = curveKey
+
         // Track which IDs remain alive this frame.
         val activeIds = HashSet<String>(minOf(items.size, DANMAKU_MAX_ACTIVE))
         val limit = minOf(items.size, DANMAKU_MAX_ACTIVE)
@@ -164,9 +174,19 @@ internal class DanmakuStageOverlay {
             val row = item.lane
             if (row < 0 || row >= rowCount) continue
 
+            val rowDepth = DANMAKU_DEPTH_LAYERS[row % DANMAKU_DEPTH_LAYERS.size]
+            val depthScale = ((distance - rowDepth) / distance).coerceIn(0.62f, 1.0f)
+            val rEff = if (halfAngle > 0.001f) (radius - rowDepth).coerceAtLeast(1.2f) else 0f
+
             val id = item.id
             activeIds.add(id)
-            val node = nodes[id] ?: createNode(item, quad, alphaF)?.also { nodes[id] = it } ?: continue
+            val node = nodes[id] ?: createNode(
+                item = item,
+                quad = quad,
+                alphaF = alphaF,
+                itemWorldH = itemWorldH * depthScale,
+                rEff = rEff,
+            )?.also { nodes[id] = it } ?: continue
 
             if (alphaInt != lastAlphaInt) {
                 node.material.setBaseColor(Color4(1f, 1f, 1f, alphaF))
@@ -197,8 +217,7 @@ internal class DanmakuStageOverlay {
                 nz = 1f
             }
 
-            val rowDepth = DANMAKU_DEPTH_LAYERS[row % DANMAKU_DEPTH_LAYERS.size]
-            val layerIdx = row % DANMAKU_DEPTH_LAYERS.size // 0 = front (1.60m), 1 = mid (1.05m), 2 = back (0.55m)
+            val layerIdx = row % DANMAKU_DEPTH_LAYERS.size // 0 = front, 1 = mid, 2 = back
             drawOrderGroup?.let { g ->
                 // Smaller order draws in front: front=18, mid=19, back=20 (all in front of video=30).
                 val targetOrder = drawOrderBase + layerIdx
@@ -207,7 +226,6 @@ internal class DanmakuStageOverlay {
                     runCatching { node.entity.components.set(com.pico.spatial.core.ecs.DrawOrderGroupComponent(g, targetOrder)) }
                 }
             }
-            val depthScale = ((distance - rowDepth) / distance).coerceIn(0.62f, 1.0f)
             val px = localX + nx * rowDepth
             val pz = localZ - distance + nz * rowDepth
             val wx = px * c - pz * s
@@ -219,7 +237,9 @@ internal class DanmakuStageOverlay {
                 ?: TransformComponent().also { node.entity.components.set(it) }
             t.position = Vector3(wx, localY, wz)
             t.quaternion = Quat(0f, sin(rotY * 0.5f), 0f, cos(rotY * 0.5f))
-            t.scaleVector = Vector3(itemWorldW * depthScale, itemWorldH * depthScale, 1f)
+            // Pre-bent curved ribbon meshes are already baked in world meters (scale = 1,1,1).
+            t.scaleVector = if (node.customMesh != null) Vector3(1f, 1f, 1f)
+                else Vector3(itemWorldW * depthScale, itemWorldH * depthScale, 1f)
             if (!node.entity.enabled) node.entity.enabled = true
         }
         lastAlphaInt = alphaInt
@@ -235,7 +255,13 @@ internal class DanmakuStageOverlay {
         }
     }
 
-    private fun createNode(item: ActiveDanmaku, quad: MeshResource, alphaF: Float): DanmakuNode? {
+    private fun createNode(
+        item: ActiveDanmaku,
+        quad: MeshResource,
+        alphaF: Float,
+        itemWorldH: Float,
+        rEff: Float,
+    ): DanmakuNode? {
         val text = item.text.trim()
         if (text.isEmpty()) return null
         val fm = fillPaint.fontMetrics
@@ -254,6 +280,11 @@ internal class DanmakuStageOverlay {
         val tex = TextureResource.create(bmp)
         tex.toGlobal()
 
+        val aspectRatio = bmpW.toFloat() / bmpH.toFloat()
+        val worldW = itemWorldH * aspectRatio
+        val customMesh = if (rEff > 0.5f) buildCurvedDanmakuArc(worldW, itemWorldH, rEff) else null
+        val targetMesh = customMesh ?: quad
+
         // MASKED renders in the opaque/alpha-test pass and writes exact hardware Z ONLY on text pixels,
         // making it 100% impossible for the transparent video screen to ever occlude danmaku from any angle!
         val mat = UnlitMaterial.create(BlendingMode.MASKED).apply {
@@ -267,7 +298,7 @@ internal class DanmakuStageOverlay {
             toGlobal()
         }
         val child = Entity().apply {
-            components.set(ModelComponent(quad, mat))
+            components.set(ModelComponent(targetMesh, mat))
             components.set(TransformComponent())
             enabled = false
         }
@@ -276,7 +307,44 @@ internal class DanmakuStageOverlay {
             entity = child,
             material = mat,
             texture = tex,
-            aspect = bmpW.toFloat() / bmpH.toFloat(),
+            aspect = aspectRatio,
+            customMesh = customMesh,
+        )
+    }
+
+    private fun buildCurvedDanmakuArc(worldW: Float, worldH: Float, rEff: Float): MeshResource {
+        val segments = (worldW / 0.30f).roundToInt().coerceIn(4, 16)
+        val halfArc = (worldW * 0.5f) / rEff
+        val halfH = worldH * 0.5f
+        val pts = ArrayList<Vector3>(2 * (segments + 1))
+        val norms = ArrayList<Vector3>(2 * (segments + 1))
+        val uvs = ArrayList<Vector2>(2 * (segments + 1))
+        val idx = ArrayList<Int>(segments * 6)
+        for (j in 0..1) {
+            val y = if (j == 0) -halfH else halfH
+            val v = j.toFloat()
+            for (i in 0..segments) {
+                val frac = i.toFloat() / segments
+                val b = (frac * 2f - 1f) * halfArc
+                val x = rEff * sin(b)
+                val z = rEff * (1f - cos(b))
+                pts.add(Vector3(x, y, z))
+                norms.add(Vector3(-sin(b), 0f, cos(b)))
+                uvs.add(Vector2(frac, v))
+            }
+        }
+        val stride = segments + 1
+        for (i in 0 until segments) {
+            val a = i
+            val b = a + stride
+            idx.addAll(listOf(a, a + 1, b, b, a + 1, b + 1))
+        }
+        val maxX = rEff * sin(halfArc) + 0.05f
+        val maxZ = rEff * (1f - cos(halfArc)) + 0.05f
+        return MeshResource.createWithMeshModel(
+            MeshModel(positions = pts, triangleIndices = idx, normals = norms, uv0 = uvs),
+            BoundingBox(center = Vector3(0f, 0f, maxZ * 0.5f), halfExtent = Vector3(maxX, halfH + 0.05f, maxZ * 0.5f + 0.05f)),
+            "DanmakuArc",
         )
     }
 
