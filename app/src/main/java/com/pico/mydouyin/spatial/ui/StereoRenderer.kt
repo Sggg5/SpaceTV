@@ -609,17 +609,16 @@ internal class StereoRenderer(
                 return vec4(clamp(light,0.,1.)*alpha,alpha);
             }
             vec4 cinemaEdge(vec2 q,vec3 rgb,bool guardRow){
-                // Crisp modern rounded corners with a subtle, silky edge feather so subtitles
-                // stay 100% readable while the frame floats organically in the ambient glow fog.
-                vec2 corner;
-                float sd=cinemaSd(q,corner);
+                // Desktop2Stereo screen_light_curtain: independent per-axis smoothstep ramps
+                // multiplied together so corners round organically with zero diagonal crease,
+                // then raised to 1.6 to read smoothly across the full band in linear light.
+                vec2 uv01=clamp(q*.5+.5,0.,1.);
+                vec2 distEdge=min(uv01,1.-uv01);
                 float shortSide=min(screenHalf.x,screenHalf.y);
-                float bottomKeep=mix(.50,1.,smoothstep(-1.,-.52,q.y));
-                float feather=max(.065*shortSide*bottomKeep,2.*max(pixel.x*screenHalf.x,pixel.y*screenHalf.y));
-                if(sd<=-feather) return vec4(rgb,1.);
-                float t=smoothstep(-feather,0.,sd);
-                float edgeMix=t*t*(3.-2.*t);
-                float softAlpha=1.-edgeMix;
+                float bottomKeep=mix(.58,1.,smoothstep(-1.,-.48,q.y));
+                vec2 band=vec2(.095*shortSide*bottomKeep)/max(screenHalf,vec2(1.e-4));
+                vec2 ramp=smoothstep(vec2(0.),vec2(1.),distEdge/max(band,vec2(1.e-4)));
+                float softAlpha=pow(clamp(ramp.x*ramp.y,0.,1.),1.6);
                 // Keep the guard strip opaque for seam protection.
                 float alpha=guardRow ? 1. : softAlpha;
                 return vec4(rgb*alpha,alpha);
@@ -841,7 +840,7 @@ internal class StereoRenderer(
                         gl_FragColor=vec4(color.rgb*a,a);
                         return;
                     }
-                    if(mode==8){
+                    if(mode==8 || mode==9 || mode==10){
                         vec2 q=movieUV*2.-1.;
                         bool guardRow=(uv.y*videoScale)>=1.;
                         gl_FragColor=cinemaEdge(q,color.rgb,guardRow);
