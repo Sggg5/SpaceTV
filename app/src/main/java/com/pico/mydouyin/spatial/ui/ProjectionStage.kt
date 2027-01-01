@@ -164,7 +164,6 @@ internal fun ProjectionScreen() {
             toGlobal()
         }
     }
-    val starryDeck=remember { StarryDeckEnvironment() }
     LaunchedEffect(key,source,view.projection) {
         val savedEnhance=prefs.getInt("enhance",1).let { if(it==4) 0 else it.coerceIn(0,3) }
         val savedInterpMode=0
@@ -436,10 +435,6 @@ internal fun ProjectionScreen() {
         blackoutEntity.enabled=frame!=null && backdropMode==1
         starryEntity.enabled=frame!=null && backdropMode==2 && starryLoaded
         starsEntity.enabled=frame!=null && backdropMode==2
-        starryDeck.setEnabled(frame!=null && backdropMode==2)
-    }
-    LaunchedEffect(backdropMode) {
-        if(backdropMode==2) starryDeck.loadTextureIfNeeded(assets)
     }
     LaunchedEffect(danmakuPanel,frame!=null,engine.danmakuEnabled,danmakuSupported) {
         danmakuPanel?.enabled=frame!=null && engine.danmakuEnabled && danmakuSupported
@@ -579,7 +574,6 @@ internal fun ProjectionScreen() {
             starryTexture=null
             starryMaterial.close()
             starsMaterial.close()
-            starryDeck.release()
             blackoutMaterial.close()
 
         }
@@ -716,7 +710,6 @@ internal fun ProjectionScreen() {
                 starsEntity.enabled=frame!=null && backdropMode==2
                 root.addChild(starsEntity)
             }.onFailure { android.util.Log.w("Projection","Crisp starfield failed",it) }
-            starryDeck.attachTo(root,frame!=null && backdropMode==2)
             root.addChild(level)
             level.addChild(rig)
             rig.addChild(video)
