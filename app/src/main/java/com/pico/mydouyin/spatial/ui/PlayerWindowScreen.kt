@@ -693,6 +693,7 @@ private fun SpatialVideoSurface(
                         ready={ if (!obsolete) { myInputSurface = it; onSurfaceReady(it) } },
                         fallback={ if (!obsolete) onFailure() },
                         onFirstFrame={ presentThis() },
+                        onBeforeStop={ s -> engine.detachIfCurrent(s) },
                     )
                     native!!.start(output,nativeSize.width,nativeSize.height,engine.stereoFrameRate())
                 }

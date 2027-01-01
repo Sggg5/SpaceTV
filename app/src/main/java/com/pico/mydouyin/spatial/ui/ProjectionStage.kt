@@ -1001,7 +1001,8 @@ internal fun ProjectionScreen() {
                 if(!obsolete) when(route) {
                     StereoRoute.FLAT -> { myInputSurface=surface; engine.attachProjection(surface) }
                     StereoRoute.PICO -> native=NativeStereoOutput(app,strength,{engine.videoColor},{engine.isPlaying},
-                        {if(!obsolete) { myInputSurface=it; engine.attachProjection(it) }},{if(!obsolete) nativeFailed=true}).also {
+                        {if(!obsolete) { myInputSurface=it; engine.attachProjection(it) }},{if(!obsolete) nativeFailed=true},
+                        onBeforeStop={ s -> engine.detachIfCurrent(s) }).also {
                             it.start(surface,width,height,engine.stereoFrameRate())
                         }
                     StereoRoute.AI -> ai=StereoRenderer(assets,surface,{if(!obsolete) { myInputSurface=it; engine.attachProjection(it) }},{ if(!obsolete) {
