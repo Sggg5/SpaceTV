@@ -200,7 +200,8 @@ internal class DanmakuStageOverlay {
             val rowDepth = DANMAKU_DEPTH_LAYERS[row % DANMAKU_DEPTH_LAYERS.size]
             val layerIdx = row % DANMAKU_DEPTH_LAYERS.size // 0 = front (1.60m), 1 = mid (1.05m), 2 = back (0.55m)
             drawOrderGroup?.let { g ->
-                val targetOrder = drawOrderBase + (DANMAKU_DEPTH_LAYERS.size - 1 - layerIdx)
+                // Smaller order draws in front: front=18, mid=19, back=20 (all in front of video=30).
+                val targetOrder = drawOrderBase + layerIdx
                 val comp = node.entity.components[com.pico.spatial.core.ecs.DrawOrderGroupComponent::class.java]
                 if (comp == null || comp.order != targetOrder) {
                     runCatching { node.entity.components.set(com.pico.spatial.core.ecs.DrawOrderGroupComponent(g, targetOrder)) }

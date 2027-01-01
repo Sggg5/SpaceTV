@@ -775,10 +775,11 @@ internal fun ProjectionScreen() {
             video.addChild(danmakuOverlay.entity)
             video.addChild(scanSweep.entity)
             stageDrawOrder?.let { g ->
-                runCatching { video.components.set(com.pico.spatial.core.ecs.DrawOrderGroupComponent(g, 0)) }
-                runCatching { captionOverlay.entity.components.set(com.pico.spatial.core.ecs.DrawOrderGroupComponent(g, 20)) }
-                runCatching { danmakuOverlay.setDrawOrderGroup(g, 10) }
-                runCatching { scanSweep.entity.components.set(com.pico.spatial.core.ecs.DrawOrderGroupComponent(g, 30)) }
+                // PICO DrawOrderGroup: larger order draws first (behind), smaller draws last (in front).
+                runCatching { video.components.set(com.pico.spatial.core.ecs.DrawOrderGroupComponent(g, 30)) }
+                runCatching { danmakuOverlay.setDrawOrderGroup(g, 18) }
+                runCatching { captionOverlay.entity.components.set(com.pico.spatial.core.ecs.DrawOrderGroupComponent(g, 10)) }
+                runCatching { scanSweep.entity.components.set(com.pico.spatial.core.ecs.DrawOrderGroupComponent(g, 0)) }
             }
             initialized=true
         },
