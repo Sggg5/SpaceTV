@@ -310,41 +310,36 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                         if (engine.danmakuEnabled) {
                             DanmakuOverlay(Modifier.fillMaxSize())
                         }
-                        // 2b. Seamless 2D <-> 3D silky organic white liquid ripple (matches PICO Photos spatial ripple)
+                        // 2b. Seamless 2D <-> 3D silky organic white water-wave line (2D->3D left->right, 3D->2D right->left)
                         if (scanProgress >= 0f) {
                             val p = scanProgress.coerceIn(0f, 1f)
                             val expand = scanExpandTo3D
-                            val rp = if (expand) p else (1f - p)
+                            val lp = if (expand) p else (1f - p)
                             val env = kotlin.math.sin(p * kotlin.math.PI.toFloat()).coerceIn(0f, 1f).let { kotlin.math.sqrt(it) }
                             androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
                                 val w = size.width
                                 val h = size.height
-                                val cx = w * 0.5f
-                                val cy = h * 0.5f
-                                val maxR = kotlin.math.hypot(cx, cy) * 1.15f
                                 val nc = drawContext.canvas.nativeCanvas
                                 val waves = listOf(
-                                    Triple(rp, 1.0f, h * 0.044f),
-                                    Triple((rp - 0.13f).coerceIn(0f, 1f), 0.48f, h * 0.032f),
+                                    Triple(lp, 1.0f, w * 0.022f),
+                                    Triple((lp - if (expand) 0.09f else -0.09f).coerceIn(-0.2f, 1.2f), 0.45f, w * 0.015f),
                                 )
-                                val segs = 128
+                                val segs = 96
                                 for ((wp, strength, band) in waves) {
-                                    if (wp <= 0.01f || wp >= 0.99f) continue
-                                    val baseR = wp * maxR
+                                    if (wp <= -0.10f || wp >= 1.10f) continue
+                                    val baseX = wp * w
                                     val path = android.graphics.Path()
                                     for (i in 0..segs) {
-                                        val a = i * 2f * kotlin.math.PI.toFloat() / segs
+                                        val fy = i.toFloat() / segs
+                                        val py = fy * h
                                         val wave = (
-                                            kotlin.math.sin(a * 5f + p * 4.2f) * 0.50f +
-                                                kotlin.math.sin(a * 9f - p * 3.1f) * 0.30f +
-                                                kotlin.math.cos(a * 13f + p * 5.0f) * 0.20f
-                                            ) * (band * 0.48f)
-                                        val r = (baseR + wave).coerceAtLeast(2f)
-                                        val px = cx + kotlin.math.cos(a) * r
-                                        val py = cy + kotlin.math.sin(a) * r
+                                            kotlin.math.sin(fy * kotlin.math.PI.toFloat() * 3.5f + p * 4.5f) * 0.55f +
+                                                kotlin.math.sin(fy * kotlin.math.PI.toFloat() * 7.0f - p * 3.2f) * 0.30f +
+                                                kotlin.math.cos(fy * kotlin.math.PI.toFloat() * 11.0f + p * 5.0f) * 0.15f
+                                            ) * (band * 0.85f)
+                                        val px = baseX + wave
                                         if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
                                     }
-                                    path.close()
                                     val pnt = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                                         style = android.graphics.Paint.Style.STROKE
                                     }

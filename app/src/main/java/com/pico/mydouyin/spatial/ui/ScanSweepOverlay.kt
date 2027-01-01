@@ -113,6 +113,11 @@ internal class ScanSweepOverlay {
         activeTex = null
     }
 
+    /** Renders two delicate, ultra-soft, translucent organic white water-wave lines sweeping
+     *  across the real frozen video frame:
+     *  [expandTo3D] = true: left -> right (2D -> 3D).
+     *  [expandTo3D] = false: right -> left (3D -> 2D).
+     */
     private fun renderRadialBitmap(progress: Float, expandTo3D: Boolean): Bitmap {
         val w = 768
         val h = 432
@@ -120,42 +125,37 @@ internal class ScanSweepOverlay {
         val canvas = Canvas(bmp)
         val wf = w.toFloat()
         val hf = h.toFloat()
-        val cx = wf * 0.5f
-        val cy = hf * 0.5f
-        val maxR = hypot(cx, cy) * 1.15f
 
-        // 0. Draw frozen real last video frame underneath the water ripple so ZERO black flash appears!
+        // 0. Draw frozen real last video frame underneath so ZERO black flash appears!
         freezeFrame?.takeIf { !it.isRecycled }?.let { snap ->
             canvas.drawBitmap(snap, null, android.graphics.RectF(0f, 0f, wf, hf), Paint(Paint.FILTER_BITMAP_FLAG))
         }
 
-        // Direction: 2D->3D expands center->outward; 3D->2D contracts outward->center
-        val rp = if (expandTo3D) progress else (1f - progress)
+        // Direction: 2D->3D sweeps left->right; 3D->2D sweeps right->left
+        val lp = if (expandTo3D) progress else (1f - progress)
         val env = sin(progress * PI.toFloat()).coerceIn(0f, 1f).pow(0.55f)
 
-        // Two delicate, ultra-soft, translucent organic white liquid ripples (BlurMaskFilter)
+        // Two delicate, ultra-soft, translucent organic white water-wave lines (BlurMaskFilter)
         val waves = listOf(
-            Triple(rp, 1.0f, hf * 0.044f),
-            Triple((rp - 0.13f).coerceIn(0f, 1f), 0.48f, hf * 0.032f),
+            Triple(lp, 1.0f, wf * 0.022f),
+            Triple((lp - if (expandTo3D) 0.09f else -0.09f).coerceIn(-0.2f, 1.2f), 0.45f, wf * 0.015f),
         )
-        val segs = 128
+        val segs = 96
         for ((wp, strength, band) in waves) {
-            if (wp <= 0.01f || wp >= 0.99f) continue
-            val baseR = wp * maxR
+            if (wp <= -0.10f || wp >= 1.10f) continue
+            val baseX = wp * wf
             val path = android.graphics.Path()
             for (i in 0..segs) {
-                val a = i * 2f * PI.toFloat() / segs
+                val fy = i.toFloat() / segs
+                val py = fy * hf
                 val wave = (
-                    sin(a * 5f + progress * 4.2f) * 0.50f +
-                        sin(a * 9f - progress * 3.1f) * 0.30f +
-                        cos(a * 13f + progress * 5.0f) * 0.20f
-                    ) * (band * 0.48f)
-                val r = (baseR + wave).coerceAtLeast(2f)
-                val px = cx + cos(a) * r
-                val py = cy + sin(a) * r
+                    sin(fy * PI.toFloat() * 3.5f + progress * 4.5f) * 0.55f +
+                        sin(fy * PI.toFloat() * 7.0f - progress * 3.2f) * 0.30f +
+                        cos(fy * PI.toFloat() * 11.0f + progress * 5.0f) * 0.15f
+                    ) * (band * 0.85f)
+                val px = baseX + wave
                 if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
             }
-            path.close()
             // Soft diffused outer halo
             val glowAlpha = (env * strength * 42f).toInt().coerceIn(0, 255)
             val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
