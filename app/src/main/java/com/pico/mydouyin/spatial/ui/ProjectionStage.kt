@@ -998,12 +998,22 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                     }
                     SourceChoice("完成",true) { menu="" }
                 }
-                if(v.projection==Projection.CINEMA && route==StereoRoute.PICO) Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Text("PICO 立体强度",color=GlassInk)
-                    PicoStrength.entries.forEach { level -> SourceChoice(level.label,strength.selected==level) { strength.select(level) } }
+                if(v.projection==Projection.CINEMA && route==StereoRoute.PICO) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text("强度",color=GlassInk,modifier=Modifier.width(56.dp))
+                    Box(Modifier.weight(1f)) {
+                        FullWidthSeekBar(
+                            value=strength.sliderDepth,
+                            valueRange=0.5f..3.0f,
+                            onValueChange={ strength.setDepth(it) },
+                            onValueChangeFinished={},
+                        )
+                    }
+                    Box(Modifier.width(74.dp),contentAlignment=Alignment.CenterEnd) {
+                        Text("${String.format("%.1f",strength.sliderDepth)} · ${strength.selected.label}",color=GlassSecondary)
+                    }
                 } else if(v.projection==Projection.CINEMA && route==StereoRoute.AI) {
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                        Text("AI 深度 ${(v.eyes.aiDepth*100).toInt()}%",color=GlassInk)
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Text("深度",color=GlassInk,modifier=Modifier.width(56.dp))
                         Box(Modifier.weight(1f)) {
                             FullWidthSeekBar(
                                 value=v.eyes.aiDepth,
@@ -1012,6 +1022,11 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                                 onValueChangeFinished={},
                             )
                         }
+                        Box(Modifier.width(74.dp),contentAlignment=Alignment.CenterEnd) {
+                            Text("${(v.eyes.aiDepth*100).toInt()}%",color=GlassSecondary)
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
                         SourceChoice(if(v.eyes.fitOutlines) "轮廓贴合 · 开" else "轮廓贴合",v.eyes.fitOutlines) {
                             set(v.copy(eyes=v.eyes.copy(fitOutlines=!v.eyes.fitOutlines)))
                         }
@@ -1022,26 +1037,30 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                     }
                 }
             } else if(menu=="ambient" && v.projection==Projection.CINEMA) {
-                Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Text("背景",color=GlassInk)
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text("背景",color=GlassInk,modifier=Modifier.width(56.dp))
                     SourceChoice("透视",!darkBackdrop) { onDarkBackdrop(false) }
                     SourceChoice("黑场",darkBackdrop) { onDarkBackdrop(true) }
-                    Spacer(Modifier.width(4.dp))
-                    Text("光晕",color=GlassInk)
-                    listOf("柔和" to .52f,"标准" to .85f,"浓郁" to 1.15f,"沉浸" to 1.45f).forEach { (label,level) ->
-                        SourceChoice(label,v.eyes.glow==level) { set(v.copy(eyes=v.eyes.copy(glow=level))) }
-                    }
+                    Spacer(Modifier.width(1.dp).height(20.dp).background(GlassInk.copy(alpha=.18f)))
                     SourceChoice(if(v.eyes.autoCrop) "裁黑边 · 开" else "裁黑边",v.eyes.autoCrop) {
                         set(v.copy(eyes=v.eyes.copy(autoCrop=!v.eyes.autoCrop)))
                     }
+                    Spacer(Modifier.weight(1f))
                     SourceChoice("完成",true) { menu="" }
                 }
-                Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Text("风格",color=GlassInk)
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text("光晕",color=GlassInk,modifier=Modifier.width(56.dp))
+                    listOf("柔和" to .52f,"标准" to .85f,"浓郁" to 1.15f,"沉浸" to 1.45f).forEach { (label,level) ->
+                        SourceChoice(label,v.eyes.glow==level) { set(v.copy(eyes=v.eyes.copy(glow=level))) }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text("风格",color=GlassInk,modifier=Modifier.width(56.dp))
                     listOf("扩散" to 0,"极光" to 1,"聚焦" to 2,"霓虹" to 3,"拾色" to 4).forEach { (label,style) ->
                         SourceChoice(label,v.eyes.glowStyle==style) { set(v.copy(eyes=v.eyes.copy(glowStyle=style))) }
                     }
                 }
+                Box(Modifier.fillMaxWidth().padding(vertical=2.dp).height(1.dp).background(GlassInk.copy(alpha=.14f)))
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
                     Text("曲面",color=GlassInk,modifier=Modifier.width(56.dp))
                     Box(Modifier.weight(1f)) {

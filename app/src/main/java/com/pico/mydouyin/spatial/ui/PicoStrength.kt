@@ -17,13 +17,30 @@ internal class PicoStrengthControl(saved:Int, private val save:(Int)->Unit) {
     var selected by mutableStateOf(PicoStrength.fromSaved(saved))
         private set
 
+    var sliderDepth by mutableStateOf(selected.level.toFloat())
+        private set
+
     @Volatile var frameDepth = selected.level.toFloat()
         private set
 
     fun select(value:PicoStrength) {
-        if(value==selected) return
+        if(value==selected && sliderDepth==value.level.toFloat()) return
         frameDepth=value.level.toFloat()
+        sliderDepth=value.level.toFloat()
         selected=value
         save(value.level)
+    }
+
+    fun setDepth(value:Float) {
+        val clamped=value.coerceIn(0.5f,3.0f)
+        frameDepth=clamped
+        sliderDepth=clamped
+        val nearest=when {
+            clamped<1.5f -> PicoStrength.SUBTLE
+            clamped<2.5f -> PicoStrength.MODERATE
+            else -> PicoStrength.STRONG
+        }
+        selected=nearest
+        save(nearest.level)
     }
 }
