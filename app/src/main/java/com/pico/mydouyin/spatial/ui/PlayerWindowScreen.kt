@@ -256,8 +256,7 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                 }
                 .clip(RoundedCornerShape(20.dp))
         ) {
-            androidx.compose.runtime.key(route, nativeSize, windowSize, layout, useShader, colorSize) {
-                SpatialVideoSurface(
+            SpatialVideoSurface(
                     modifier = Modifier.fillMaxSize(),
                     route = route,
                     nativeSize = nativeSize,
@@ -567,7 +566,6 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                         }
                     }
                 }
-            }
         }
     }
 }
@@ -607,17 +605,8 @@ private fun SpatialVideoSurface(
         val heightMeter = converter.dpToLength(maxHeight, LengthUnit.Meters)
 
         val videoEntity = remember { Entity() }
-        val portrait = stereo && panelSize.height > panelSize.width
-        val srt = remember {
-            runCatching {
-                val w=colorSize?.width ?: nativeSize?.let { it.width*2 } ?: if (portrait) 2160 else if (stereo) 3840 else 1920
-                val h=colorSize?.height ?: nativeSize?.height ?: if (portrait) 1920 else 1080
-                SurfaceRenderTexture(w,h)
-            }.onFailure { android.util.Log.w("Stereo","Texture allocation failed",it) }.getOrNull()
-        }
-        if(srt==null) {
-            LaunchedEffect(Unit) { if(stereo || mapColor) onFailure() }
-            return@BoxWithConstraints
+        DisposableEffect(Unit) {
+            onDispose { videoEntity.destroy() }
         }
         var lastW by remember { mutableFloatStateOf(0f) }
         var lastH by remember { mutableFloatStateOf(0f) }
@@ -626,7 +615,17 @@ private fun SpatialVideoSurface(
             activeRenderer?.adjust(EyeCorrection(enhance = enhance, interp = interp, interpMode = interpMode))
         }
 
-        DisposableEffect(Unit) {
+        DisposableEffect(route, nativeSize, sourceLayout, mapColor, colorSize) {
+            val portrait = stereo && panelSize.height > panelSize.width
+            val srt = runCatching {
+                val w=colorSize?.width ?: nativeSize?.let { it.width*2 } ?: if (portrait) 2160 else if (stereo) 3840 else 1920
+                val h=colorSize?.height ?: nativeSize?.height ?: if (portrait) 1920 else 1080
+                SurfaceRenderTexture(w,h)
+            }.onFailure { android.util.Log.w("Stereo","Texture allocation failed",it) }.getOrNull()
+            if (srt == null) {
+                if (stereo || mapColor) onFailure()
+                return@DisposableEffect onDispose {}
+            }
             val mesh = MeshResource.createVideoPanel(
                 widthMeter.coerceAtLeast(0.1f),
                 heightMeter.coerceAtLeast(0.1f),
@@ -643,7 +642,13 @@ private fun SpatialVideoSurface(
             )
             // Let the transparent HUD pass the depth test over the video.
             videoMaterial.setDepthWrite(false)
-            videoEntity.components.set(VideoComponent(mesh, videoMaterial))
+            val existingComp = videoEntity.components[VideoComponent::class.java]
+            if (existingComp == null) {
+                videoEntity.components.set(VideoComponent(mesh, videoMaterial))
+            } else {
+                existingComp.setMesh(mesh)
+                existingComp.setMaterial(videoMaterial)
+            }
 
             val output = runCatching {
                 srt.toGlobal()
@@ -675,12 +680,12 @@ private fun SpatialVideoSurface(
                 activeRenderer = null
                 onRendererChanged(null)
                 onSurfaceReady(null)
+                videoMaterial.unbindSurfaceRenderTexture()
                 when {
                     native != null -> native.close { srt.close() }
                     renderer != null -> renderer.close { srt.close() }
                     else -> srt.close()
                 }
-                videoEntity.destroy()
             }
         }
 
