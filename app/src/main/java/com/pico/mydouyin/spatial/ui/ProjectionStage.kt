@@ -984,8 +984,8 @@ internal fun ProjectionScreen() {
             runCatching { scanSweep.hide() }
         }
     }
-    LaunchedEffect(burnCaptions,aspect,captionSnap) {
-        if(!burnCaptions) {
+    LaunchedEffect(initialized,burnCaptions,aspect,captionSnap) {
+        if(!initialized || !burnCaptions) {
             captionOverlay.hide()
             return@LaunchedEffect
         }

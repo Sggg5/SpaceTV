@@ -45,7 +45,7 @@ internal class CaptionOverlay {
     // stage's VideoMaterial/SurfaceRenderTexture. Local resources are reclaimed automatically.
     private val material = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
         setCullingMode(MaterialCullingMode.NONE)
-        setDepthTest(true)
+        setDepthTest(false)
         setDepthWrite(false)
         setApplyToneMapping(false)
         setBaseColor(Color4(1f, 1f, 1f, 0f))
@@ -130,23 +130,57 @@ private fun captionOverlayModel(spec: ViewSpec, aspect: Float, frame: CinemaFram
             uv0 = base.uv0
         )
     }
-    // Cinema: only the movie screen quad (no ambient dome), matching cinemaModel's screen plane.
+    // Cinema: curved equal-arc-length cylinder matching cinemaModel (no ambient dome),
+    // pulled forward along the normal so subtitles never tuck behind a curved screen!
     val half = cinemaHalfSize(spec.zoom)
     val angle = spec.yaw * PI.toFloat() / 180f
     val c = cos(angle)
     val s = sin(angle)
     val distance = cinemaDistance
-    val points = ArrayList<Vector3>()
-    val normals = ArrayList<Vector3>()
-    val uv = ArrayList<Vector2>()
-    for (j in 0..1) for (i in 0..1) {
-        val x = if (i == 0) -frame.x else frame.x
-        val y = if (j == 0) -frame.y else frame.y
-        points.add(Vector3((x * half * c + distance * s) * k, y * half * k, (x * half * s - distance * c) * k))
-        normals.add(Vector3(-s, 0f, c))
-        uv.add(Vector2(i.toFloat(), j.toFloat()))
+    val halfWidth = frame.x * half
+    val halfAngle = (spec.curveDeg.coerceIn(0, 160) * 0.5f) * PI.toFloat() / 180f
+    val segments = if (halfAngle > 0.001f) 64 else 1
+    val normalOffset = 0.05f
+    val points = ArrayList<Vector3>(2 * (segments + 1))
+    val normals = ArrayList<Vector3>(2 * (segments + 1))
+    val uv = ArrayList<Vector2>(2 * (segments + 1))
+    val indices = ArrayList<Int>(segments * 6)
+    for (j in 0..1) {
+        val localY = (if (j == 0) -frame.y else frame.y) * half
+        val t = j.toFloat()
+        for (i in 0..segments) {
+            val fracU = i.toFloat() / segments
+            val localX: Float
+            val localZ: Float
+            val nx: Float
+            val nz: Float
+            if (halfAngle > 0.001f) {
+                val radius = halfWidth / halfAngle
+                val a = (fracU * 2f - 1f) * halfAngle
+                localX = radius * sin(a)
+                localZ = radius * (1f - cos(a))
+                nx = -sin(a)
+                nz = cos(a)
+            } else {
+                localX = (fracU * 2f - 1f) * halfWidth
+                localZ = 0f
+                nx = 0f
+                nz = 1f
+            }
+            val px = localX + nx * normalOffset
+            val pz = localZ - distance + nz * normalOffset
+            points.add(Vector3(px * c - pz * s, localY, px * s + pz * c))
+            normals.add(Vector3(nx * c - nz * s, 0f, nx * s + nz * c))
+            uv.add(Vector2(fracU, t))
+        }
     }
-    return MeshModel(positions = points, triangleIndices = listOf(0, 1, 2, 2, 1, 3), normals = normals, uv0 = uv)
+    val stride = segments + 1
+    for (i in 0 until segments) {
+        val a = i
+        val b = a + stride
+        indices.addAll(listOf(a, a + 1, b, b, a + 1, b + 1))
+    }
+    return MeshModel(positions = points, triangleIndices = indices, normals = normals, uv0 = uv)
 }
 
 private val CAPTION_TEXT_SIZES = floatArrayOf(.046f, .056f, .069f, .084f)
