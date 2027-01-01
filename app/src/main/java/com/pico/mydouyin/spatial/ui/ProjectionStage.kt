@@ -996,7 +996,9 @@ internal fun ProjectionScreen() {
                 else -> release()
             }
         }
-        if(renderer==null || displayed.material==null || frame==null) present()
+        // Always swap to the new pipeline immediately so switching videos in immersive mode never
+        // keeps two hardware PICO/AI 3D converters alive simultaneously (deadlock on first frame).
+        present()
         onDispose {
             obsolete=true
             adjuster=null
