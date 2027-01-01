@@ -296,13 +296,17 @@ internal class PicoConverter(private val app: Context, private val strength: Pic
         return data.toString()
     }
 
-    /** Stops the converter and lets go of everything. Safe to call more than once. */
-    fun stop() {
+    /** Stops the converter and lets go of everything. Safe to call more than once.
+     *  When [releaseSingleton] is false (a newer NativeStereoOutput already took over the global
+     *  com.picoxr.videoplayer singleton), skip global releaseRenderSurface/stopAlgorithm so we
+     *  don't murder the active converter!
+     */
+    fun stop(releaseSingleton: Boolean = true) {
         if (closed) return
         closed = true
         val type = managerType
         val instance = manager
-        if (type != null && instance != null) {
+        if (releaseSingleton && type != null && instance != null) {
             runCatching { type.getMethod("releaseRenderSurface").invoke(instance) }
                 .onFailure { Log.w("PicoNative3D", "releasing the converter's surface", it) }
             runCatching {

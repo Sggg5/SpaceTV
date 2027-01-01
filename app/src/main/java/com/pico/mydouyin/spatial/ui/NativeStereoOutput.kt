@@ -20,10 +20,13 @@ internal class NativeStereoOutput(
 ) {
     private companion object {
         val lifecycle=Executors.newSingleThreadExecutor { Thread(it,"Pico3D-lifecycle") }
+        val seq=java.util.concurrent.atomic.AtomicLong(0L)
+        @Volatile var activeId=0L
     }
     private val main=Handler(Looper.getMainLooper())
     private val watch=PairWatchdog()
     @Volatile private var disposed=false
+    private var myId=0L
     private var failed=false
     private var firstFrameReported=false
     private var converter:PicoConverter?=null
@@ -53,6 +56,9 @@ internal class NativeStereoOutput(
             try {
                 val instance=PicoConverter(context,strength,videoColor)
                 converter=instance
+                val id=seq.incrementAndGet()
+                myId=id
+                activeId=id
                 instance.onStall={ main.post { fail("converter stalled") } }
                 val input=instance.start(output,width,height,false,rate)
                 main.post {
@@ -72,7 +78,8 @@ internal class NativeStereoOutput(
         main.removeCallbacks(timeout)
         main.removeCallbacks(check)
         lifecycle.execute {
-            try { converter?.stop() } finally { main.post { after() } }
+            val ownsSingleton=(myId!=0L && activeId==myId)
+            try { converter?.stop(releaseSingleton=ownsSingleton) } finally { main.post { after() } }
         }
     }
 }
