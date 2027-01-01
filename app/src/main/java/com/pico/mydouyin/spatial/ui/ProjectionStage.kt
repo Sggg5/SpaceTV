@@ -289,6 +289,7 @@ internal fun ProjectionScreen() {
     val captionOverlay=remember { CaptionOverlay() }
     val danmakuOverlay=remember { DanmakuStageOverlay() }
     val scanSweep=remember { ScanSweepOverlay() }
+    val stageDrawOrder=remember { runCatching { com.pico.spatial.core.ecs.DrawOrderGroup.create() }.getOrNull() }
     var scanTrigger by remember { mutableIntStateOf(0) }
     var scanExpandTo3D by remember { mutableStateOf(true) }
     // Flat-like screens burn subtitles into the picture; VR180/360/fisheye keep the spatial caption panel.
@@ -773,6 +774,12 @@ internal fun ProjectionScreen() {
             video.addChild(captionOverlay.entity)
             video.addChild(danmakuOverlay.entity)
             video.addChild(scanSweep.entity)
+            stageDrawOrder?.let { g ->
+                runCatching { video.components.set(com.pico.spatial.core.ecs.DrawOrderGroupComponent(g, 0)) }
+                runCatching { captionOverlay.entity.components.set(com.pico.spatial.core.ecs.DrawOrderGroupComponent(g, 20)) }
+                runCatching { danmakuOverlay.setDrawOrderGroup(g, 10) }
+                runCatching { scanSweep.entity.components.set(com.pico.spatial.core.ecs.DrawOrderGroupComponent(g, 30)) }
+            }
             initialized=true
         },
         attachments={

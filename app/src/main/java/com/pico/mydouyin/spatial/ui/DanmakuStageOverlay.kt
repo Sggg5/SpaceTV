@@ -62,6 +62,14 @@ internal class DanmakuStageOverlay {
     private var spec: ViewSpec = ViewSpec(projection = Projection.CINEMA)
     private var frame: CinemaFrame? = null
     private var lastAlphaInt: Int = 255
+    private var drawOrderGroup: com.pico.spatial.core.ecs.DrawOrderGroup? = null
+    private var drawOrderBase: Int = 10
+
+    fun setDrawOrderGroup(group: com.pico.spatial.core.ecs.DrawOrderGroup, baseOrder: Int = 10) {
+        drawOrderGroup = group
+        drawOrderBase = baseOrder
+        runCatching { entity.components.set(com.pico.spatial.core.ecs.DrawOrderGroupComponent(group, baseOrder)) }
+    }
 
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -190,6 +198,14 @@ internal class DanmakuStageOverlay {
             }
 
             val rowDepth = DANMAKU_DEPTH_LAYERS[row % DANMAKU_DEPTH_LAYERS.size]
+            val layerIdx = row % DANMAKU_DEPTH_LAYERS.size // 0 = front (1.60m), 1 = mid (1.05m), 2 = back (0.55m)
+            drawOrderGroup?.let { g ->
+                val targetOrder = drawOrderBase + (DANMAKU_DEPTH_LAYERS.size - 1 - layerIdx)
+                val comp = node.entity.components[com.pico.spatial.core.ecs.DrawOrderGroupComponent::class.java]
+                if (comp == null || comp.order != targetOrder) {
+                    runCatching { node.entity.components.set(com.pico.spatial.core.ecs.DrawOrderGroupComponent(g, targetOrder)) }
+                }
+            }
             val depthScale = ((distance - rowDepth) / distance).coerceIn(0.62f, 1.0f)
             val px = localX + nx * rowDepth
             val pz = localZ - distance + nz * rowDepth
