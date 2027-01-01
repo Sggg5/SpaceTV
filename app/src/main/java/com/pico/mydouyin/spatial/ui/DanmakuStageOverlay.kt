@@ -95,14 +95,14 @@ internal class DanmakuStageOverlay {
             return
         }
         val ratio = aspect.coerceIn(0.45f, 3.0f)
-        // Render only the active top band (settings.area) at 960px width:
-        // ~4x-9x fewer pixels than full 1440x810 -> silky 60fps+ texture uploads!
-        val longSide = 960
-        val fullW = if (ratio >= 1f) longSide else (longSide * ratio).roundToInt().coerceAtLeast(320)
-        val fullH = if (ratio >= 1f) (longSide / ratio).roundToInt().coerceAtLeast(240) else longSide
+        // Render only the active top band (settings.area) at full 1920px width:
+        // razor-sharp Full HD text while keeping pixel count smaller than full 1440x810!
+        val longSide = 1920
+        val fullW = if (ratio >= 1f) longSide else (longSide * ratio).roundToInt().coerceAtLeast(640)
+        val fullH = if (ratio >= 1f) (longSide / ratio).roundToInt().coerceAtLeast(480) else longSide
         val area = settings.area.coerceIn(0.25f, 1f)
         val targetW = fullW
-        val targetH = (fullH * area).roundToInt().coerceAtLeast(120)
+        val targetH = (fullH * area).roundToInt().coerceAtLeast(240)
         val bmp = if (reusableBitmap != null && bitmapW == targetW && bitmapH == targetH && !reusableBitmap!!.isRecycled) {
             reusableBitmap!!
         } else {
@@ -116,9 +116,9 @@ internal class DanmakuStageOverlay {
         val canvas = Canvas(bmp)
         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
 
-        val textPx = (fullH * 0.044f * (settings.fontPercent / 100f)).coerceIn(18f, 44f)
+        val textPx = (fullH * 0.044f * (settings.fontPercent / 100f)).coerceIn(28f, 68f)
         strokePaint.textSize = textPx
-        strokePaint.strokeWidth = (textPx * 0.13f).coerceAtLeast(2.4f)
+        strokePaint.strokeWidth = (textPx * 0.11f).coerceAtLeast(3.0f)
         fillPaint.textSize = textPx
         val alphaInt = settings.alpha(255).coerceIn(40, 255)
         val maxAreaH = targetH.toFloat()
