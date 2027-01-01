@@ -328,9 +328,9 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             } else {
-                                // Silky opaque frosted slate veil on 3D->2D (when NativeStereoOutput has no GL renderer)
-                                val veilAlpha = if (p < 0.72f) 0.94f else ((1f - p) / 0.28f).coerceIn(0f, 1f) * 0.94f
-                                Box(Modifier.fillMaxSize().background(Color(0xFF0E1420).copy(alpha = veilAlpha)))
+                                // Soft luminous frosted-slate glass shimmer on 3D->2D (never pitch-black #0E1420!)
+                                val veilAlpha = if (p < 0.72f) 0.55f else ((1f - p) / 0.28f).coerceIn(0f, 1f) * 0.55f
+                                Box(Modifier.fillMaxSize().background(Color(0xFF475569).copy(alpha = veilAlpha)))
                             }
                             val expand = scanExpandTo3D
                             val lp = if (expand) p else (1f - p)
@@ -517,7 +517,9 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                                 scanProgress = 0f
                                                 scanTrigger++
                                                 scope.launch {
-                                                    delay(110L)
+                                                    // 160ms guarantees cross-process AttachmentPanel compositor
+                                                    // commits the freeze-frame BEFORE unbinding the video surface.
+                                                    delay(160L)
                                                     convert = next
                                                 }
                                             }
