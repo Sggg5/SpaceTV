@@ -437,7 +437,9 @@ internal fun ProjectionScreen() {
         starsEntity.enabled=frame!=null && backdropMode==2
     }
     LaunchedEffect(danmakuPanel,frame!=null,engine.danmakuEnabled,danmakuSupported) {
-        danmakuPanel?.enabled=frame!=null && engine.danmakuEnabled && danmakuSupported
+        // Keep the flat AttachmentPanel disabled: PICO renders an opaque black backing quad on it,
+        // which cuts right through the middle of the curved cinema screen.
+        danmakuPanel?.enabled=false
     }
     LaunchedEffect(backdropMode) {
         if(backdropMode!=2 || starryLoaded) return@LaunchedEffect
@@ -736,12 +738,7 @@ internal fun ProjectionScreen() {
                 transform.scaleVector=Vector3(2.3f,2.3f,1f)
             }
             panels.entity("danmaku")?.let { panel ->
-                rig.addChild(panel)
-                val transform=panel.components[TransformComponent::class.java] ?: TransformComponent().also { panel.components.set(it) }
-                danmakuPose=transform
-                danmakuPanel=panel
-                panel.enabled=frame!=null && engine.danmakuEnabled && danmakuSupported
-                transform.position=Vector3(0f,0f,-cinemaDistance*.955f)
+                panel.enabled=false
             }
             panels.entity("hint")?.let { panel ->
                 rig.addChild(panel)
@@ -797,10 +794,7 @@ internal fun ProjectionScreen() {
             AttachmentPanel("captions",IntSize(1600,420),AttachmentPanelComponent.Alignment.CENTER) {
                 GlassTheme { CaptionLine(Modifier.fillMaxSize(),true) }
             }
-            AttachmentPanel("danmaku",IntSize(1920,1080),AttachmentPanelComponent.Alignment.CENTER) {
-                if(frame!=null && engine.danmakuEnabled && danmakuSupported) {
-                    DanmakuOverlay(Modifier.fillMaxSize())
-                }
+            AttachmentPanel("danmaku",IntSize(2,2),AttachmentPanelComponent.Alignment.CENTER) {
             }
             AttachmentPanel("hint",IntSize(640,140),AttachmentPanelComponent.Alignment.CENTER) {
                 val hint=handEye.gestureHint
@@ -1106,7 +1100,7 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
             show(false)
         }
     }
-    val panelWidth=with(LocalDensity.current) { 1660.toDp() }
+    val panelWidth=with(LocalDensity.current) { 1840.toDp() }
     Column(Modifier.width(panelWidth).wrapContentHeight().pointerInput(Unit) {
         try {
             awaitPointerEventScope {
@@ -1327,7 +1321,7 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
             }
             FlowRow(
                 modifier=Modifier.fillMaxWidth(),
-                horizontalArrangement=Arrangement.spacedBy(7.dp,Alignment.CenterHorizontally),
+                horizontalArrangement=Arrangement.spacedBy(5.dp,Alignment.CenterHorizontally),
                 verticalArrangement=Arrangement.spacedBy(6.dp),
             ) {
                 SourceIconChoice(if(engine.isPlaying) com.pico.mydouyin.spatial.R.drawable.ic_ctrl_pause else com.pico.mydouyin.spatial.R.drawable.ic_ctrl_play,if(engine.isPlaying) "暂停" else "播放",true) { engine.togglePlayPause() }
