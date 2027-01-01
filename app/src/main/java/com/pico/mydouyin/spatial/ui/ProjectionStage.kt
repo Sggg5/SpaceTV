@@ -1024,9 +1024,7 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                 horizontalArrangement=Arrangement.spacedBy(7.dp,Alignment.CenterHorizontally),
                 verticalArrangement=Arrangement.spacedBy(6.dp),
             ) {
-                if(engine.durationMs>0) SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_replay10,"快退10秒") { engine.seekTo((engine.positionMs-10000).coerceAtLeast(0)) }
                 SourceIconChoice(if(engine.isPlaying) com.pico.mydouyin.spatial.R.drawable.ic_ctrl_pause else com.pico.mydouyin.spatial.R.drawable.ic_ctrl_play,if(engine.isPlaying) "暂停" else "播放",true) { engine.togglePlayPause() }
-                if(engine.durationMs>0) SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_forward10,"快进10秒") { engine.seekTo((engine.positionMs+10000).coerceAtMost(engine.durationMs)) }
                 Spacer(Modifier.width(1.dp).height(24.dp).align(Alignment.CenterVertically).background(GlassInk.copy(alpha=.18f)))
                 SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_subtitles,"字幕",menu=="captions") { menu=if(menu=="captions") "" else "captions" }
                 if(Store.playQueue.size>1) {
@@ -1046,9 +1044,6 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                     SourceChoice("舒适",menu=="comfort" || menu=="align" || menu=="more") {
                         menu=if(menu=="comfort" || menu=="align" || menu=="more") "" else "comfort"
                     }
-                }
-                SourceChoice("手眼",menu=="handeye") {
-                    menu=if(menu=="handeye") "" else "handeye"
                 }
                 Spacer(Modifier.width(1.dp).height(24.dp).align(Alignment.CenterVertically).background(GlassInk.copy(alpha=.18f)))
                 SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_exit,"退出",false,exit)
