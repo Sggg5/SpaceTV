@@ -889,85 +889,77 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                         }
                     }
                 }
-            } else if(menu=="captions") CaptionOptions() else if(menu=="format") {
-                var formatTab by remember { mutableStateOf(0) }
+            } else if(menu=="captions") CaptionOptions() else if(menu=="videoformat") {
                 Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
-                    SourceChoice("3D / 透视",formatTab==0) { formatTab=0 }
-                    SourceChoice("视频格式",formatTab==1) { formatTab=1 }
+                    Projection.entries.forEach { mode ->
+                        SourceChoice(mode.label,v.projection==mode) {
+                            val packing=when {
+                                mode==Projection.CINEMA -> Packing.MONO
+                                v.projection==Projection.CINEMA && mode==Projection.HALF -> Packing.SBS
+                                else -> v.packing
+                            }
+                            set(v.copy(projection=mode,packing=packing,eyes=EyeCorrection(glow=v.eyes.glow,glowStyle=v.eyes.glowStyle,edgeFeather=v.eyes.edgeFeather,enhance=v.eyes.enhance,interp=v.eyes.interp,interpMode=v.eyes.interpMode,aiDepth=v.eyes.aiDepth,fitOutlines=v.eyes.fitOutlines,autoCrop=v.eyes.autoCrop),zoom=100))
+                        }
+                    }
                     SourceChoice("完成",true) { menu="" }
                 }
-                if(formatTab==1) {
-                    Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
-                        Projection.entries.forEach { mode ->
-                            SourceChoice(mode.label,v.projection==mode) {
-                                val packing=when {
-                                    mode==Projection.CINEMA -> Packing.MONO
-                                    v.projection==Projection.CINEMA && mode==Projection.HALF -> Packing.SBS
-                                    else -> v.packing
-                                }
-                                set(v.copy(projection=mode,packing=packing,eyes=EyeCorrection(glow=v.eyes.glow,glowStyle=v.eyes.glowStyle,edgeFeather=v.eyes.edgeFeather,enhance=v.eyes.enhance,interp=v.eyes.interp,interpMode=v.eyes.interpMode,aiDepth=v.eyes.aiDepth,fitOutlines=v.eyes.fitOutlines,autoCrop=v.eyes.autoCrop),zoom=100))
-                            }
-                        }
-                    }
-                    Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
-                        if(v.projection==Projection.CINEMA) {
-                            SourceChoice("单眼 2D",v.packing==Packing.MONO) { choose3D(Packing.MONO,false) }
-                            SourceChoice("左右 3D",v.packing==Packing.SBS) { choose3D(Packing.SBS,false) }
-                            SourceChoice("上下 3D",v.packing==Packing.TB) { choose3D(Packing.TB,false) }
-                        } else Packing.entries.forEach { p -> SourceChoice(p.label,v.packing==p) { set(v.copy(packing=p,eyes=EyeCorrection(glow=v.eyes.glow,glowStyle=v.eyes.glowStyle,edgeFeather=v.eyes.edgeFeather,sharp=v.eyes.sharp,enhance=v.eyes.enhance,interp=v.eyes.interp,interpMode=v.eyes.interpMode,aiDepth=v.eyes.aiDepth,fitOutlines=v.eyes.fitOutlines,autoCrop=v.eyes.autoCrop))) } }
-                        if(v.packing!=Packing.MONO) SourceChoice("交换左右眼",v.eyes.swap) { set(v.copy(eyes=v.eyes.copy(swap=!v.eyes.swap))) }
-                        if(v.projection==Projection.FISH) SourceChoice("${v.fov}°") {
-                            set(v.copy(fov=when(v.fov){180->190;190->200;200->220;else->180}))
-                        }
-                    }
-                } else {
+                Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
                     if(v.projection==Projection.CINEMA) {
-                        Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
-                            SourceChoice("普通 2D",route==StereoRoute.FLAT && v.packing==Packing.MONO) { choose3D(Packing.MONO,false) }
-                            if(maxOf(engine.videoWidth,engine.videoHeight)<5120) {
-                                SourceChoice("转 3D",route!=StereoRoute.FLAT) { choose3D(Packing.MONO,true) }
+                        SourceChoice("单眼 2D",v.packing==Packing.MONO) { choose3D(Packing.MONO,false) }
+                        SourceChoice("左右 3D",v.packing==Packing.SBS) { choose3D(Packing.SBS,false) }
+                        SourceChoice("上下 3D",v.packing==Packing.TB) { choose3D(Packing.TB,false) }
+                    } else Packing.entries.forEach { p -> SourceChoice(p.label,v.packing==p) { set(v.copy(packing=p,eyes=EyeCorrection(glow=v.eyes.glow,glowStyle=v.eyes.glowStyle,edgeFeather=v.eyes.edgeFeather,sharp=v.eyes.sharp,enhance=v.eyes.enhance,interp=v.eyes.interp,interpMode=v.eyes.interpMode,aiDepth=v.eyes.aiDepth,fitOutlines=v.eyes.fitOutlines,autoCrop=v.eyes.autoCrop))) } }
+                    if(v.packing!=Packing.MONO) SourceChoice("交换左右眼",v.eyes.swap) { set(v.copy(eyes=v.eyes.copy(swap=!v.eyes.swap))) }
+                    if(v.projection==Projection.FISH) SourceChoice("${v.fov}°") {
+                        set(v.copy(fov=when(v.fov){180->190;190->200;200->220;else->180}))
+                    }
+                }
+            } else if(menu=="format") {
+                Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
+                    if(v.projection==Projection.CINEMA) {
+                        SourceChoice("普通 2D",route==StereoRoute.FLAT && v.packing==Packing.MONO) { choose3D(Packing.MONO,false) }
+                        if(maxOf(engine.videoWidth,engine.videoHeight)<5120) {
+                            SourceChoice("转 3D",route!=StereoRoute.FLAT) { choose3D(Packing.MONO,true) }
+                        }
+                    }
+                    Text("透视",color=GlassInk)
+                    val ctx=LocalContext.current
+                    listOf("关闭" to 0,"AI抠像" to 3).forEach { (label,am) ->
+                        SourceChoice(label,v.eyes.alphaMode==am) {
+                            if(am==3 && !com.pico.mydouyin.spatial.player.RvmMatting.isAvailable(ctx)) {
+                                Store.showToast("AI抠像模型未就绪")
+                            } else {
+                                set(v.copy(eyes=v.eyes.copy(alphaMode=am)))
                             }
                         }
                     }
-                    Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
-                        Text("透视",color=GlassInk)
-                        val ctx=LocalContext.current
-                        listOf("关闭" to 0,"AI抠像" to 3).forEach { (label,am) ->
-                            SourceChoice(label,v.eyes.alphaMode==am) {
-                                if(am==3 && !com.pico.mydouyin.spatial.player.RvmMatting.isAvailable(ctx)) {
-                                    Store.showToast("AI抠像模型未就绪")
-                                } else {
-                                    set(v.copy(eyes=v.eyes.copy(alphaMode=am)))
-                                }
-                            }
-                        }
-                        if(v.eyes.alphaMode!=0) {
-                            SourceChoice("抠边-") { set(v.copy(eyes=v.eyes.copy(alphaEdge=(v.eyes.alphaEdge-.04f).coerceIn(0f,.4f)))) }
-                            Text("${(v.eyes.alphaEdge*100).toInt()}%",color=GlassSecondary)
-                            SourceChoice("抠边+") { set(v.copy(eyes=v.eyes.copy(alphaEdge=(v.eyes.alphaEdge+.04f).coerceIn(0f,.4f)))) }
-                        }
+                    if(v.eyes.alphaMode!=0) {
+                        SourceChoice("抠边-") { set(v.copy(eyes=v.eyes.copy(alphaEdge=(v.eyes.alphaEdge-.04f).coerceIn(0f,.4f)))) }
+                        Text("${(v.eyes.alphaEdge*100).toInt()}%",color=GlassSecondary)
+                        SourceChoice("抠边+") { set(v.copy(eyes=v.eyes.copy(alphaEdge=(v.eyes.alphaEdge+.04f).coerceIn(0f,.4f)))) }
                     }
-                    if(v.projection==Projection.CINEMA && route==StereoRoute.PICO) Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                        Text("PICO 立体强度",color=GlassInk)
-                        PicoStrength.entries.forEach { level -> SourceChoice(level.label,strength.selected==level) { strength.select(level) } }
-                    } else if(v.projection==Projection.CINEMA && route==StereoRoute.AI) {
-                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                            Text("AI 深度 ${(v.eyes.aiDepth*100).toInt()}%",color=GlassInk)
-                            Box(Modifier.weight(1f)) {
-                                FullWidthSeekBar(
-                                    value=v.eyes.aiDepth,
-                                    valueRange=.25f..2.5f,
-                                    onValueChange={ set(v.copy(eyes=v.eyes.copy(aiDepth=it))) },
-                                    onValueChangeFinished={},
-                                )
-                            }
-                            SourceChoice(if(v.eyes.fitOutlines) "轮廓贴合 · 开" else "轮廓贴合",v.eyes.fitOutlines) {
-                                set(v.copy(eyes=v.eyes.copy(fitOutlines=!v.eyes.fitOutlines)))
-                            }
-                            SourceChoice("重置3D") {
-                                set(v.copy(eyes=v.eyes.copy(aiDepth=1f,fitOutlines=false,horizontal=0,vertical=0,swap=false)))
-                                Store.showToast("已重置 3D 参数")
-                            }
+                    SourceChoice("完成",true) { menu="" }
+                }
+                if(v.projection==Projection.CINEMA && route==StereoRoute.PICO) Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text("PICO 立体强度",color=GlassInk)
+                    PicoStrength.entries.forEach { level -> SourceChoice(level.label,strength.selected==level) { strength.select(level) } }
+                } else if(v.projection==Projection.CINEMA && route==StereoRoute.AI) {
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Text("AI 深度 ${(v.eyes.aiDepth*100).toInt()}%",color=GlassInk)
+                        Box(Modifier.weight(1f)) {
+                            FullWidthSeekBar(
+                                value=v.eyes.aiDepth,
+                                valueRange=.25f..2.5f,
+                                onValueChange={ set(v.copy(eyes=v.eyes.copy(aiDepth=it))) },
+                                onValueChangeFinished={},
+                            )
+                        }
+                        SourceChoice(if(v.eyes.fitOutlines) "轮廓贴合 · 开" else "轮廓贴合",v.eyes.fitOutlines) {
+                            set(v.copy(eyes=v.eyes.copy(fitOutlines=!v.eyes.fitOutlines)))
+                        }
+                        SourceChoice("重置3D") {
+                            set(v.copy(eyes=v.eyes.copy(aiDepth=1f,fitOutlines=false,horizontal=0,vertical=0,swap=false)))
+                            Store.showToast("已重置 3D 参数")
                         }
                     }
                 }
@@ -1056,8 +1048,11 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                 SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_quality,"画质",menu=="quality" || v.eyes.enhance!=0 || v.eyes.interpMode!=0) {
                     menu=if(menu=="quality") "" else "quality"
                 }
-                SourceChoice(if(v.projection==Projection.CINEMA) "3D" else v.projection.label,menu=="format") {
+                SourceChoice("3D",menu=="format") {
                     menu=if(menu=="format") "" else "format"
+                }
+                SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_format,"格式",menu=="videoformat") {
+                    menu=if(menu=="videoformat") "" else "videoformat"
                 }
                 if(v.projection==Projection.CINEMA) {
                     SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_ambient,"氛围",menu=="ambient") {
