@@ -311,12 +311,26 @@ internal fun ProjectionScreen() {
     var rightSideActive by remember { mutableStateOf(false) }
     val handEyeContext = LocalContext.current
     val handEye = remember(handEyeContext) { HandEyeState(handEyeContext) }
+    fun entityPose(entity:Entity)=entity.components[TransformComponent::class.java]
+        ?: TransformComponent().also { entity.components.set(it) }
     HandEyeController(
         state = handEye,
         hudVisible = hudVisible,
         cinema = frame != null,
         dragLocked = sliderDragging || leftSideActive || rightSideActive,
         onShowHud = { hudVisible = it },
+        placement = placement,
+        onLivePlacement = { yawF, pitchF, rollF, zoomF, distF, swayF ->
+            if (initialized && frame != null) {
+                val q = cinemaQuaternion(yawF, pitchF, rollF)
+                entityPose(rig).quaternion = Quat(q[0], q[1], q[2], q[3])
+                entityPose(video).apply {
+                    scaleVector = Vector3(zoomF / 100f, zoomF / 100f, 1f)
+                    position = Vector3(swayF, 0f, cinemaDistance - distF)
+                }
+            }
+        },
+        onPlace = ::place,
     )
     ControllerStickSeek(
         handEye = handEye,
@@ -328,8 +342,6 @@ internal fun ProjectionScreen() {
         if (frame == null || !sides.details) rightSideActive = false
     }
     var immersivePose by remember(view.projection) { mutableStateOf(ImmersivePose()) }
-    fun entityPose(entity:Entity)=entity.components[TransformComponent::class.java]
-        ?: TransformComponent().also { entity.components.set(it) }
     fun applyStageTransform(p:CinemaPlacement,ip:ImmersivePose) {
         if(!initialized) return
         val cinema=frame!=null

@@ -152,6 +152,24 @@ private fun isOpenPalm(hand: HandPose): Boolean {
         extended(HandJoint.Index.LITTLE_TIP, HandJoint.Index.LITTLE_INTERMEDIATE)
 }
 
+private fun isFist(hand: HandPose): Boolean {
+    val wrist = runCatching { hand[HandJoint.Index.WRIST].position }.getOrNull() ?: return false
+    fun curled(tip: HandJoint.Index, mid: HandJoint.Index): Boolean {
+        val tipPos = runCatching { hand[tip].position }.getOrNull() ?: return false
+        val midPos = runCatching { hand[mid].position }.getOrNull() ?: return false
+        return dist3(wrist, tipPos) < dist3(wrist, midPos) * 1.12f
+    }
+    return curled(HandJoint.Index.INDEX_TIP, HandJoint.Index.INDEX_INTERMEDIATE) &&
+        curled(HandJoint.Index.MIDDLE_TIP, HandJoint.Index.MIDDLE_INTERMEDIATE) &&
+        curled(HandJoint.Index.RING_TIP, HandJoint.Index.RING_INTERMEDIATE) &&
+        curled(HandJoint.Index.LITTLE_TIP, HandJoint.Index.LITTLE_INTERMEDIATE)
+}
+
+private enum class FistMode { NONE, ONE_HAND, TWO_HAND }
+
+private fun fistCenter(hand: HandPose): Vector3? =
+    runCatching { hand[HandJoint.Index.WRIST].position }.getOrNull()
+
 /**
  * Full-space Hand Gesture + Eye-Tracking controller for [ProjectionScreen].
  *
@@ -174,6 +192,9 @@ internal fun HandEyeController(
     cinema: Boolean,
     dragLocked: Boolean,
     onShowHud: (Boolean) -> Unit,
+    placement: CinemaPlacement? = null,
+    onLivePlacement: ((yaw: Float, pitch: Float, roll: Float, zoom: Float, distDm: Float, swayCm: Float) -> Unit)? = null,
+    onPlace: ((CinemaPlacement) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val audio = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
@@ -266,41 +287,182 @@ internal fun HandEyeController(
                 if (handProvider != null) runCatching { handProvider.stop() }
             }
         }
-        LaunchedEffect(handProvider, hudVisible, dragLocked) {
+        val latestPlacement by androidx.compose.runtime.rememberUpdatedState(placement)
+        val latestLivePlacement by androidx.compose.runtime.rememberUpdatedState(onLivePlacement)
+        val latestOnPlace by androidx.compose.runtime.rememberUpdatedState(onPlace)
+        val latestHudVisible by androidx.compose.runtime.rememberUpdatedState(hudVisible)
+        val latestDragLocked by androidx.compose.runtime.rememberUpdatedState(dragLocked)
+        val latestCinema by androidx.compose.runtime.rememberUpdatedState(cinema)
+        LaunchedEffect(handProvider) {
             if (handProvider == null) return@LaunchedEffect
             val tracker = HandPinchTracker()
             var palmStartMs = 0L
+            var palmReleaseStartMs = 0L
+            var palmArmed = true
             var lastPalmToggleMs = 0L
             var lastSampleMs = 0L
+
+            var fistCandidateStartMs = 0L
+            var fistReleaseStartMs = 0L
+            var fistMode = FistMode.NONE
+            var fistUseRight = true
+            var fistStartPos = Vector3(0f, 0f, 0f)
+            var fistStartSpread = 0.25f
+            var fistStartPlacement = CinemaPlacement()
+            var fistLivePlacement = CinemaPlacement()
 
             handProvider.dataFlow.collectLatest { data ->
                 val now = System.currentTimeMillis()
                 if (now - lastSampleMs < 33L) return@collectLatest
                 lastSampleMs = now
 
-                // 1) Open palm hold (~520ms) toggles control bar anytime.
+                val hudOpen = latestHudVisible
+                val locked = latestDragLocked
+                val inCinema = latestCinema
+                val curPlacement = latestPlacement
+
+                val leftFist = data.left?.takeIf { isFist(it) }
+                val rightFist = data.right?.takeIf { isFist(it) }
                 val palmHand = data.right?.takeIf { isOpenPalm(it) } ?: data.left?.takeIf { isOpenPalm(it) }
                 val activePinch: HandPinch? =
                     data.rightPinch?.takeIf { it.isReady && it.pinchValue > 0.72f }
                         ?: data.leftPinch?.takeIf { it.isReady && it.pinchValue > 0.72f }
 
+                // 1) Fist screen placement (single hand: yaw/pitch/distance; two hands: zoom/distance).
+                if (inCinema && !locked && curPlacement != null && latestOnPlace != null && !tracker.active) {
+                    val detectedMode = when {
+                        leftFist != null && rightFist != null -> FistMode.TWO_HAND
+                        leftFist != null || rightFist != null -> FistMode.ONE_HAND
+                        else -> FistMode.NONE
+                    }
+                    if (detectedMode != FistMode.NONE) {
+                        fistReleaseStartMs = 0L
+                        if (fistMode == FistMode.NONE) {
+                            if (fistCandidateStartMs == 0L) fistCandidateStartMs = now
+                            else if (now - fistCandidateStartMs >= 130L) {
+                                fistMode = detectedMode
+                                fistStartPlacement = curPlacement
+                                fistLivePlacement = curPlacement
+                                palmStartMs = 0L
+                                if (detectedMode == FistMode.TWO_HAND) {
+                                    val lp = fistCenter(leftFist!!)
+                                    val rp = fistCenter(rightFist!!)
+                                    if (lp != null && rp != null) {
+                                        fistStartSpread = dist3(lp, rp).coerceAtLeast(0.08f)
+                                        fistStartPos = Vector3((lp.x + rp.x) * 0.5f, (lp.y + rp.y) * 0.5f, (lp.z + rp.z) * 0.5f)
+                                    } else fistMode = FistMode.NONE
+                                } else {
+                                    val chosen = rightFist ?: leftFist!!
+                                    fistUseRight = rightFist != null
+                                    val cp = fistCenter(chosen)
+                                    if (cp != null) fistStartPos = cp else fistMode = FistMode.NONE
+                                }
+                            }
+                        } else if (detectedMode == FistMode.TWO_HAND && fistMode == FistMode.ONE_HAND) {
+                            // Smoothly promote single-hand grab to two-hand zoom/distance.
+                            val lp = fistCenter(leftFist!!)
+                            val rp = fistCenter(rightFist!!)
+                            if (lp != null && rp != null) {
+                                fistMode = FistMode.TWO_HAND
+                                fistStartPlacement = fistLivePlacement
+                                fistStartSpread = dist3(lp, rp).coerceAtLeast(0.08f)
+                                fistStartPos = Vector3((lp.x + rp.x) * 0.5f, (lp.y + rp.y) * 0.5f, (lp.z + rp.z) * 0.5f)
+                            }
+                        } else if (fistMode == FistMode.TWO_HAND && detectedMode == FistMode.TWO_HAND) {
+                            val lp = fistCenter(leftFist!!)
+                            val rp = fistCenter(rightFist!!)
+                            if (lp != null && rp != null) {
+                                val spread = dist3(lp, rp)
+                                val avgZ = (lp.z + rp.z) * 0.5f
+                                val zoom = (fistStartPlacement.zoom + (spread - fistStartSpread) * 340f).toInt().coerceIn(50, 350)
+                                val dm = (fistStartPlacement.decimeters - (avgZ - fistStartPos.z) * 180f).toInt().coerceIn(25, 300)
+                                fistLivePlacement = fistStartPlacement.copy(zoom = zoom, decimeters = dm).bounded()
+                                latestLivePlacement?.invoke(
+                                    fistLivePlacement.yaw.toFloat(),
+                                    fistLivePlacement.pitch.toFloat(),
+                                    fistLivePlacement.roll.toFloat(),
+                                    fistLivePlacement.zoom.toFloat(),
+                                    fistLivePlacement.distance,
+                                    fistLivePlacement.sway,
+                                )
+                                state.gestureProgress = ((zoom - 50f) / 300f).coerceIn(0f, 1f)
+                                state.gestureHint = "握拳缩放 $zoom% · 远近 ${String.format("%.1f", fistLivePlacement.distance)}m"
+                            }
+                        } else if (fistMode == FistMode.ONE_HAND) {
+                            val chosen = if (fistUseRight) (rightFist ?: leftFist) else (leftFist ?: rightFist)
+                            val cp = chosen?.let { fistCenter(it) }
+                            if (cp != null) {
+                                val dx = cp.x - fistStartPos.x
+                                val dy = cp.y - fistStartPos.y
+                                val dz = cp.z - fistStartPos.z
+                                val yaw = (fistStartPlacement.yaw + dx * 190f).toInt().coerceIn(-90, 90)
+                                val pitch = (fistStartPlacement.pitch + dy * 170f).toInt().coerceIn(-60, 75)
+                                val dm = (fistStartPlacement.decimeters - dz * 180f).toInt().coerceIn(25, 300)
+                                fistLivePlacement = fistStartPlacement.copy(yaw = yaw, pitch = pitch, decimeters = dm).bounded()
+                                latestLivePlacement?.invoke(
+                                    fistLivePlacement.yaw.toFloat(),
+                                    fistLivePlacement.pitch.toFloat(),
+                                    fistLivePlacement.roll.toFloat(),
+                                    fistLivePlacement.zoom.toFloat(),
+                                    fistLivePlacement.distance,
+                                    fistLivePlacement.sway,
+                                )
+                                val ys = if (yaw >= 0) "+" else ""
+                                val ps = if (pitch >= 0) "+" else ""
+                                state.gestureProgress = null
+                                state.gestureHint = "握拳方向 $ys${yaw}° · 仰角 $ps${pitch}° · ${String.format("%.1f", fistLivePlacement.distance)}m"
+                            }
+                        }
+                        if (fistMode != FistMode.NONE) return@collectLatest
+                    } else {
+                        fistCandidateStartMs = 0L
+                        if (fistMode != FistMode.NONE) {
+                            if (fistReleaseStartMs == 0L) fistReleaseStartMs = now
+                            else if (now - fistReleaseStartMs >= 130L) {
+                                val committed = fistLivePlacement.bounded()
+                                latestOnPlace?.invoke(committed)
+                                state.gestureProgress = null
+                                state.showHint("已调整 · 大小 ${committed.zoom}% · ${String.format("%.1f", committed.distance)}m")
+                                fistMode = FistMode.NONE
+                                fistReleaseStartMs = 0L
+                            }
+                            return@collectLatest
+                        }
+                    }
+                } else if (fistMode != FistMode.NONE) {
+                    fistMode = FistMode.NONE
+                    fistCandidateStartMs = 0L
+                    fistReleaseStartMs = 0L
+                    state.gestureProgress = null
+                }
+
+                // 2) Open palm hold (~520ms) toggles control bar with edge-triggering (must lower/close palm
+                //    before toggling again so looking at your open palm never accidentally hides the bar!).
                 if (palmHand != null && activePinch == null && !tracker.active) {
-                    if (palmStartMs == 0L) palmStartMs = now
-                    else if (now - palmStartMs >= 520L && now - lastPalmToggleMs >= 1400L) {
-                        lastPalmToggleMs = now
-                        palmStartMs = 0L
-                        val nextHud = !hudVisible
-                        onShowHud(nextHud)
-                        state.showHint(if (nextHud) "手势 · 显示控制栏" else "手势 · 隐藏控制栏")
+                    palmReleaseStartMs = 0L
+                    if (palmArmed) {
+                        if (palmStartMs == 0L) palmStartMs = now
+                        else if (now - palmStartMs >= 520L && now - lastPalmToggleMs >= 2200L) {
+                            lastPalmToggleMs = now
+                            palmStartMs = 0L
+                            palmArmed = false
+                            val nextHud = !hudOpen
+                            onShowHud(nextHud)
+                            state.showHint(if (nextHud) "手势 · 显示控制栏" else "手势 · 隐藏控制栏")
+                        }
                     }
                 } else {
                     palmStartMs = 0L
+                    if (!palmArmed) {
+                        if (palmReleaseStartMs == 0L) palmReleaseStartMs = now
+                        else if (now - palmReleaseStartMs >= 260L) palmArmed = true
+                    }
                 }
 
-                // 2) Only run pinch tap / drag when HUD is hidden so native UI gaze-pinch clicks never conflict.
-                if (hudVisible || dragLocked) {
+                // 3) Only run pinch tap / drag when HUD is hidden so native UI gaze-pinch clicks never conflict.
+                if (hudOpen || locked) {
                     tracker.reset()
-                    state.gestureHint = ""
+                    if (fistMode == FistMode.NONE) state.gestureHint = ""
                     return@collectLatest
                 }
 
