@@ -236,7 +236,12 @@ class SpatialPlaybackEngine(
 
     fun attachProjection(surface: Surface?) {
         projectionSurface = surface
-        player?.setVideoSurface(surface ?: attachedSurface)
+        val target = surface ?: if (com.pico.mydouyin.spatial.ui.ProjectionStage.active) null else attachedSurface
+        if (target == null) {
+            player?.clearVideoSurface()
+        } else {
+            player?.setVideoSurface(target)
+        }
     }
 
     internal fun stereoFrameRate(): Float =

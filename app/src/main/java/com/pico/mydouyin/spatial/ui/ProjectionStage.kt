@@ -1007,7 +1007,10 @@ internal fun ProjectionScreen() {
         onDispose {
             obsolete=true
             adjuster=null
-            if(route!=StereoRoute.FLAT) engine.attachProjection(null)
+            // ALWAYS detach MediaCodec from the old surface BEFORE abandoning SurfaceTexture /
+            // stopping NativeStereoOutput (whether leaving FLAT, PICO, or AI) to prevent
+            // BufferQueue abandoned -> MediaCodec CodecException 0x80000000 black screen.
+            engine.attachProjection(null)
             if(displayed.material===material) displayed.clear() else release()
         }
     }
