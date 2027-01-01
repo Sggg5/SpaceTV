@@ -94,8 +94,10 @@ internal class DanmakuStageOverlay {
             return
         }
         val ratio = aspect.coerceIn(0.45f, 3.0f)
-        val targetW = if (ratio >= 1f) 1440 else (1440 * ratio).roundToInt().coerceAtLeast(320)
-        val targetH = if (ratio >= 1f) (1440 / ratio).roundToInt().coerceAtLeast(240) else 1440
+        // 960px long side uses ~2.25x fewer pixels/bandwidth than 1440px -> smooth uploads with crisp text.
+        val longSide = 960
+        val targetW = if (ratio >= 1f) longSide else (longSide * ratio).roundToInt().coerceAtLeast(320)
+        val targetH = if (ratio >= 1f) (longSide / ratio).roundToInt().coerceAtLeast(240) else longSide
         val bmp = if (reusableBitmap != null && bitmapW == targetW && bitmapH == targetH && !reusableBitmap!!.isRecycled) {
             reusableBitmap!!
         } else {
@@ -109,7 +111,7 @@ internal class DanmakuStageOverlay {
         val canvas = Canvas(bmp)
         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
 
-        val textPx = (targetH * 0.044f * (settings.fontPercent / 100f)).coerceIn(22f, 58f)
+        val textPx = (targetH * 0.044f * (settings.fontPercent / 100f)).coerceIn(18f, 44f)
         strokePaint.textSize = textPx
         strokePaint.strokeWidth = (textPx * 0.14f).coerceAtLeast(3f)
         fillPaint.textSize = textPx

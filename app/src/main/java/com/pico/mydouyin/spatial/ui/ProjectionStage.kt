@@ -998,7 +998,12 @@ internal fun ProjectionScreen() {
             return@LaunchedEffect
         }
         val dEngine=engine.danmakuEngine
+        var lastRenderNs=0L
         while(true) {
+            val frameNs=withFrameNanos { it }
+            // Cap at ~30fps vsync-locked updates (zero beat-frequency stutter vs delay(50)).
+            if(frameNs-lastRenderNs<30_000_000L) continue
+            lastRenderNs=frameNs
             val items=dEngine.visibleItems
             if(items.isEmpty()) {
                 danmakuOverlay.hide()
@@ -1008,7 +1013,6 @@ internal fun ProjectionScreen() {
                 runCatching { danmakuOverlay.update(items,clockSec,ds.seconds,ds,aspect) }
                     .onFailure { android.util.Log.w("Projection","Danmaku overlay render failed",it) }
             }
-            delay(50L)
         }
     }
     DisposableEffect(packedMode,width,height,frame,route,displayMode,frame==null && view.eyes.alphaMode!=0,if(route!=StereoRoute.FLAT) session?.streamUrl else null) {
