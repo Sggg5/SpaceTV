@@ -256,7 +256,11 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                 }
                 .clip(RoundedCornerShape(20.dp))
         ) {
-            SpatialVideoSurface(
+            if (ProjectionStage.active) {
+                // While immersive Stage is open, unmount the minimized window's SpatialVideoSurface
+                // so only ONE SurfaceRenderTexture / StereoRenderer / EGLContext ever exists.
+                Box(Modifier.fillMaxSize().background(Color.Black))
+            } else SpatialVideoSurface(
                     modifier = Modifier.fillMaxSize(),
                     route = route,
                     nativeSize = nativeSize,
