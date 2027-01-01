@@ -314,10 +314,7 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                         if (scanProgress >= 0f) {
                             val p = scanProgress.coerceIn(0f, 1f)
                             val expand = scanExpandTo3D
-                            val envAlpha = when {
-                                p < 0.78f -> 1f
-                                else -> ((1f - p) / 0.22f).coerceIn(0f, 1f)
-                            }
+                            val envAlpha = kotlin.math.sin(p * kotlin.math.PI.toFloat()).coerceIn(0f, 1f).let { kotlin.math.sqrt(it) }
                             androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
                                 val w = size.width
                                 val h = size.height
@@ -329,19 +326,6 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                 val ringBand = maxR * 0.26f
                                 val nc = drawContext.canvas.nativeCanvas
                                 nc.saveLayerAlpha(0f, 0f, w, h, (envAlpha * 255f).toInt().coerceIn(0, 255))
-                                val bgPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                                    shader = android.graphics.RadialGradient(
-                                        cx, cy, maxR,
-                                        intArrayOf(
-                                            if (expand) 0xFF142447.toInt() else 0xFF1E1338.toInt(),
-                                            0xFF0C1730.toInt(),
-                                            0xFF070D1F.toInt(),
-                                        ),
-                                        floatArrayOf(0f, 0.55f, 1f),
-                                        android.graphics.Shader.TileMode.CLAMP,
-                                    )
-                                }
-                                nc.drawRect(0f, 0f, w, h, bgPaint)
                                 val gridPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                                     style = android.graphics.Paint.Style.STROKE
                                     strokeWidth = 2f

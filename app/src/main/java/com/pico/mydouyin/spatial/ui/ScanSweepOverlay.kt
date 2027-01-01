@@ -75,11 +75,8 @@ internal class ScanSweepOverlay {
         prevTex = activeTex
         activeTex = tex
         bmp.recycle()
-        // Hold full opacity immediately at p=0 (ZERO black flash!), dissolve smoothly only at end.
-        val alpha = when {
-            p < 0.78f -> 1f
-            else -> ((1f - p) / 0.22f).coerceIn(0f, 1f).pow(1.2f)
-        }
+        // Smooth fade-in and fade-out directly over the video frame
+        val alpha = sin(p * PI.toFloat()).coerceIn(0f, 1f).pow(0.45f)
         material.setBaseColor(Color4(1f, 1f, 1f, alpha))
         visible = true
     }
@@ -110,25 +107,11 @@ internal class ScanSweepOverlay {
         val cy = hf * 0.5f
         val maxR = hypot(cx, cy) * 1.18f
 
-        // Direction: 2D->3D expands from inner core -> outward; 3D->2D implodes from outer -> center
+        // Pure transparent canvas so the iridescent shockwave plays directly ON TOP of the real
+        // video picture (zero opaque blue cover!).
         val rp = if (expandTo3D) progress else (1f - progress)
         val ringR = (rp * maxR).coerceAtLeast(18f)
         val ringBand = maxR * 0.26f
-
-        // 1. Opaque deep cosmic indigo gradient base so underlying Surface swap is 100% invisible (ZERO black blink)
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = android.graphics.RadialGradient(
-                cx, cy, maxR,
-                intArrayOf(
-                    if (expandTo3D) 0xFF142447.toInt() else 0xFF1E1338.toInt(),
-                    0xFF0C1730.toInt(),
-                    0xFF070D1F.toInt(),
-                ),
-                floatArrayOf(0f, 0.55f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-        }
-        canvas.drawRect(0f, 0f, wf, hf, bgPaint)
 
         // 2. Concentric holographic depth grid rings & radial spokes
         val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
