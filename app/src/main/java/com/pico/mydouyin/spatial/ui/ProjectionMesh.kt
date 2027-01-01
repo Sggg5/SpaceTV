@@ -31,7 +31,8 @@ internal data class EyeCorrection(
     val fitOutlines:Boolean=true,
     val autoCrop:Boolean=false,
     val alphaMode:Int=0,
-    val alphaEdge:Float=.08f
+    val alphaEdge:Float=.08f,
+    val edgeFeather:Float=.095f
 )
 
 internal data class ViewSpec(

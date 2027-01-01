@@ -238,6 +238,7 @@ internal class StereoRenderer(
             glUniform2f(glGetUniformLocation(program, "screenHalf"), cinema.x, cinema.y)
             glUniform1f(glGetUniformLocation(program, "glow"), correction.glow)
             glUniform1i(glGetUniformLocation(program, "glowStyle"), correction.glowStyle)
+            glUniform1f(glGetUniformLocation(program, "edgeFeather"), correction.edgeFeather)
             glUniform1f(glGetUniformLocation(program, "videoScale"), (cinema.height + VIDEO_GUARD).toFloat() / cinema.height)
             glUniform1i(glGetUniformLocation(program, "lightPacking"), packedMode)
             repeat(eyes) { eye ->
@@ -451,6 +452,7 @@ internal class StereoRenderer(
             uniform vec2 screenHalf;
             uniform float glow;
             uniform int glowStyle;
+            uniform float edgeFeather;
             uniform int lightPacking;
             uniform float videoScale;
             uniform float depthScale;
@@ -609,6 +611,7 @@ internal class StereoRenderer(
                 return vec4(clamp(light,0.,1.)*alpha,alpha);
             }
             vec4 cinemaEdge(vec2 q,vec3 rgb,bool guardRow){
+                if(edgeFeather<=.002 || guardRow) return vec4(rgb,1.);
                 // Desktop2Stereo screen_light_curtain: independent per-axis smoothstep ramps
                 // multiplied together so corners round organically with zero diagonal crease,
                 // then raised to 1.6 to read smoothly across the full band in linear light.
@@ -616,12 +619,10 @@ internal class StereoRenderer(
                 vec2 distEdge=min(uv01,1.-uv01);
                 float shortSide=min(screenHalf.x,screenHalf.y);
                 float bottomKeep=mix(.58,1.,smoothstep(-1.,-.48,q.y));
-                vec2 band=vec2(.095*shortSide*bottomKeep)/max(screenHalf,vec2(1.e-4));
+                vec2 band=vec2(edgeFeather*shortSide*bottomKeep)/max(screenHalf,vec2(1.e-4));
                 vec2 ramp=smoothstep(vec2(0.),vec2(1.),distEdge/max(band,vec2(1.e-4)));
                 float softAlpha=pow(clamp(ramp.x*ramp.y,0.,1.),1.6);
-                // Keep the guard strip opaque for seam protection.
-                float alpha=guardRow ? 1. : softAlpha;
-                return vec4(rgb*alpha,alpha);
+                return vec4(rgb*softAlpha,softAlpha);
             }
             vec4 readEye(vec2 p, vec2 lo, vec2 hi){
                 vec2 q=clamp(p,lo,hi);
@@ -1161,6 +1162,7 @@ internal class StereoRenderer(
             glUniform2f(glGetUniformLocation(program,"screenHalf"),cinema.x,cinema.y)
             glUniform1f(glGetUniformLocation(program,"glow"),correction.glow)
             glUniform1i(glGetUniformLocation(program,"glowStyle"),correction.glowStyle)
+            glUniform1f(glGetUniformLocation(program,"edgeFeather"),correction.edgeFeather)
             glBindFramebuffer(GL_FRAMEBUFFER,sampleFbo)
             glUniform1f(glGetUniformLocation(program,"videoScale"),(cinema.height+VIDEO_GUARD).toFloat()/cinema.height)
             glUniform1i(glGetUniformLocation(program,"lightPacking"),packedMode)

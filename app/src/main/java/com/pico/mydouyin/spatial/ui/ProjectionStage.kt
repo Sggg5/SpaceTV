@@ -134,11 +134,12 @@ internal fun ProjectionScreen() {
         val savedFitOutlines=prefs.getBoolean("fitOutlines",true)
         val savedAutoCrop=prefs.getBoolean("autoCrop",false)
         val savedCurveDeg=prefs.getInt("cinemaCurveDeg",80).coerceIn(0,160)
+        val savedEdgeFeather=prefs.getFloat("edgeFeather",.095f).coerceIn(0f,.22f)
         val savedPacking=if(view.projection==Projection.CINEMA) runCatching { Packing.valueOf(prefs.getString("cinemaPacking","").orEmpty()) }.getOrNull() else null
         view=view.copy(
             packing=if(!manualPacking && savedPacking!=null) savedPacking else view.packing,
             curveDeg=savedCurveDeg,
-            eyes=view.eyes.copy(glow=savedGlow,glowStyle=savedGlowStyle,enhance=savedEnhance,interp=savedInterpMode!=0,interpMode=savedInterpMode,aiDepth=savedAiDepth,fitOutlines=savedFitOutlines,autoCrop=savedAutoCrop)
+            eyes=view.eyes.copy(glow=savedGlow,glowStyle=savedGlowStyle,edgeFeather=savedEdgeFeather,enhance=savedEnhance,interp=savedInterpMode!=0,interpMode=savedInterpMode,aiDepth=savedAiDepth,fitOutlines=savedFitOutlines,autoCrop=savedAutoCrop)
         )
     }
     var placement by remember {
@@ -604,6 +605,8 @@ internal fun ProjectionScreen() {
                             prefs.edit().putBoolean("autoCrop",it.eyes.autoCrop).apply()
                         if(it.curveDeg!=view.curveDeg)
                             prefs.edit().putInt("cinemaCurveDeg",it.curveDeg).apply()
+                        if(it.eyes.edgeFeather!=view.eyes.edgeFeather)
+                            prefs.edit().putFloat("edgeFeather",it.eyes.edgeFeather).apply()
                         if(it.eyes.enhance!=view.eyes.enhance)
                             prefs.edit().putInt("enhance",it.eyes.enhance).apply()
                         if(it.eyes.interp!=view.eyes.interp || it.eyes.interpMode!=view.eyes.interpMode) {
@@ -971,10 +974,28 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                             SourceChoice(label,v.eyes.glowStyle==style) { set(v.copy(eyes=v.eyes.copy(glowStyle=style))) }
                         }
                     }
-                    Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
-                        Text("曲面",color=GlassInk)
-                        listOf("平面" to 0,"柔和 45°" to 45,"影院 80°" to 80,"巨幕 115°" to 115,"环绕 144°" to 144).forEach { (label,deg) ->
-                            SourceChoice(label,v.curveDeg==deg) { set(v.copy(curveDeg=deg)) }
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Text(if(v.curveDeg==0) "曲面 平面" else "曲面 ${v.curveDeg}°",color=GlassInk)
+                        Box(Modifier.weight(1f)) {
+                            FullWidthSeekBar(
+                                value=v.curveDeg.toFloat(),
+                                valueRange=0f..144f,
+                                onValueChange={ set(v.copy(curveDeg=it.toInt().coerceIn(0,144))) },
+                                onValueChangeFinished={},
+                            )
+                        }
+                        SourceChoice("平面",v.curveDeg==0) { set(v.copy(curveDeg=0)) }
+                    }
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                        val pct=(v.eyes.edgeFeather/.22f*100f).toInt().coerceIn(0,100)
+                        Text("边缘羽化 ${pct}%",color=GlassInk)
+                        Box(Modifier.weight(1f)) {
+                            FullWidthSeekBar(
+                                value=v.eyes.edgeFeather,
+                                valueRange=0f..0.22f,
+                                onValueChange={ set(v.copy(eyes=v.eyes.copy(edgeFeather=it))) },
+                                onValueChangeFinished={},
+                            )
                         }
                     }
                 }
