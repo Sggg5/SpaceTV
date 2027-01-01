@@ -1,7 +1,11 @@
 package com.pico.mydouyin.spatial.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,10 +13,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.pico.mydouyin.spatial.state.PrimaryTab
 import com.pico.mydouyin.spatial.state.SpatialAppStore as Store
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import dev.margbug.mydouyin.tv.core.MediaCard
 
 internal class CinemaPanels {
@@ -95,10 +101,39 @@ internal class CinemaPanels {
             else -> LazyColumn(verticalArrangement=Arrangement.spacedBy(6.dp)) {
                 if(queue.isEmpty()) item { Text("暂无播放列表",color=GlassInk) }
                 itemsIndexed(queue) { index,card ->
-                    Text("${index+1}  ${card.title}",color=GlassInk,maxLines=2,
-                        modifier=Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                            .background(if(card==Store.currentCard) GlassActive else GlassButton)
-                            .clickable { Store.playCard(card,queue) }.padding(14.dp))
+                    val isCurrent = card == Store.currentCard
+                    val itemHover = remember(card.id, index) { MutableInteractionSource() }
+                    val itemHovered by itemHover.collectIsHoveredAsState()
+                    val itemShape = RoundedCornerShape(14.dp)
+                    Row(
+                        modifier=Modifier
+                            .fillMaxWidth()
+                            .clip(itemShape)
+                            .background(if(isCurrent) GlassActive else if(itemHovered) Color.White.copy(alpha=0.14f) else GlassButton)
+                            .then(
+                                if(isCurrent || itemHovered) Modifier.border(
+                                    width=if(itemHovered) 1.5.dp else 1.dp,
+                                    color=if(itemHovered) Color.White.copy(alpha=0.55f) else Color.White.copy(alpha=0.28f),
+                                    shape=itemShape,
+                                ) else Modifier
+                            )
+                            .hoverable(itemHover)
+                            .spatialHoverEffect()
+                            .clickable { Store.playCard(card,queue) }
+                            .padding(horizontal=14.dp,vertical=12.dp),
+                        verticalAlignment=Alignment.CenterVertically,
+                        horizontalArrangement=Arrangement.spacedBy(10.dp),
+                    ) {
+                        if(isCurrent) {
+                            Box(Modifier.width(4.dp).height(20.dp).clip(RoundedCornerShape(999.dp)).background(Color.White))
+                        }
+                        Text(
+                            text="${index+1}  ${card.title}",
+                            color=if(isCurrent) Color.White else GlassInk,
+                            maxLines=2,
+                            modifier=Modifier.weight(1f),
+                        )
+                    }
                 }
             }
         }

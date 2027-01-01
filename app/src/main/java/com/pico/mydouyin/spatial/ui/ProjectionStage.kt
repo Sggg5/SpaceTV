@@ -11,6 +11,7 @@ import com.pico.spatial.tracking.controller.ControllerTrackingProvider
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -788,9 +789,18 @@ internal fun ProjectionScreen() {
                             }
                         }
                         CinemaGlassTheme {
+                            val panelShape = RoundedCornerShape(26.dp)
                             Box(
                                 Modifier
                                     .fillMaxSize()
+                                    .clip(panelShape)
+                                    .then(
+                                        if (active) Modifier.border(
+                                            width = if (pressed) 2.5.dp else 2.dp,
+                                            color = Color.White.copy(alpha = if (pressed) 0.58f else 0.36f),
+                                            shape = panelShape,
+                                        ) else Modifier
+                                    )
                                     .hoverable(hoverSource)
                                     .pointerInput(side) {
                                         try {
