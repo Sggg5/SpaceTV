@@ -149,6 +149,17 @@ internal fun ProjectionScreen() {
             setDepthTest(true)
             setDepthWrite(true)
             setApplyToneMapping(false)
+            setBaseColor(Color4(0.86f,0.90f,1f,1f))
+            toGlobal()
+        }
+    }
+    val starsEntity=remember { Entity() }
+    val starsMaterial=remember {
+        UnlitMaterial.create(BlendingMode.OPAQUE).apply {
+            setCullingMode(MaterialCullingMode.NONE)
+            setDepthTest(true)
+            setDepthWrite(false)
+            setApplyToneMapping(false)
             setBaseColor(Color4(1f,1f,1f,1f))
             toGlobal()
         }
@@ -236,6 +247,8 @@ internal fun ProjectionScreen() {
     val sideSize=IntSize(960,1580)
     val sideWidth=with(LocalDensity.current) { sideSize.width.toDp() }
     val nativeWidth=LocalPhysicalLengthConverter.current.dpToLength(sideWidth,LengthUnit.Meters).coerceAtLeast(.01f)
+    val danmakuSupported=Store.currentSession?.danmaku?.supported==true
+    val danmakuNativeWidth=LocalPhysicalLengthConverter.current.dpToLength(with(LocalDensity.current) { 1920.toDp() },LengthUnit.Meters).coerceAtLeast(.01f)
     val entities=remember { mutableStateMapOf<Int,Entity>() }
     for(side in listOf(-1,1)) {
         val panel=entities[side] ?: continue
@@ -260,6 +273,8 @@ internal fun ProjectionScreen() {
     var controlPose by remember { mutableStateOf<TransformComponent?>(null) }
     var captionPose by remember { mutableStateOf<TransformComponent?>(null) }
     var captionPanel by remember { mutableStateOf<Entity?>(null) }
+    var danmakuPose by remember { mutableStateOf<TransformComponent?>(null) }
+    var danmakuPanel by remember { mutableStateOf<Entity?>(null) }
     var hintPanel by remember { mutableStateOf<Entity?>(null) }
     val captionOverlay=remember { CaptionOverlay() }
     // Flat-like screens burn subtitles into the picture; VR180/360/fisheye keep the spatial caption panel.
@@ -347,6 +362,16 @@ internal fun ProjectionScreen() {
             val scale=if(cinema) 2.3f*d/1.58f else 2.3f*3.6f/1.58f
             scaleVector=Vector3(scale,scale,1f)
         }
+        danmakuPose?.apply {
+            if(frame!=null) {
+                val d=distance*.955f
+                val screenHalfW=p.halfAngleTangent*frame.x*distance
+                val screenW=screenHalfW*2f*(d/distance)
+                val s=screenW/danmakuNativeWidth
+                position=Vector3(p.sway,0f,-d)
+                scaleVector=Vector3(s,s,1f)
+            }
+        }
     }
     LaunchedEffect(handEye.gestureHintSeq) {
         if (handEye.gestureHintSeq > 0 && handEye.gestureHint.isNotEmpty()) {
@@ -399,9 +424,13 @@ internal fun ProjectionScreen() {
         captionPanel?.enabled=!burnCaptions
         if(!burnCaptions) captionOverlay.hide()
     }
-    LaunchedEffect(blackoutEntity,starryEntity,frame!=null,backdropMode,starryLoaded) {
+    LaunchedEffect(blackoutEntity,starryEntity,starsEntity,frame!=null,backdropMode,starryLoaded) {
         blackoutEntity.enabled=frame!=null && backdropMode==1
         starryEntity.enabled=frame!=null && backdropMode==2 && starryLoaded
+        starsEntity.enabled=frame!=null && backdropMode==2
+    }
+    LaunchedEffect(danmakuPanel,frame!=null,engine.danmakuEnabled,danmakuSupported) {
+        danmakuPanel?.enabled=frame!=null && engine.danmakuEnabled && danmakuSupported
     }
     LaunchedEffect(backdropMode) {
         if(backdropMode!=2 || starryLoaded) return@LaunchedEffect
@@ -537,6 +566,7 @@ internal fun ProjectionScreen() {
             starryTexture?.let { runCatching { it.close() } }
             starryTexture=null
             starryMaterial.close()
+            starsMaterial.close()
             blackoutMaterial.close()
 
         }
@@ -624,6 +654,55 @@ internal fun ProjectionScreen() {
                 starryEntity.enabled=frame!=null && backdropMode==2 && starryLoaded
                 root.addChild(starryEntity)
             }.onFailure { android.util.Log.w("Projection","Starry sphere failed",it) }
+            runCatching {
+                val rng=java.util.Random(20270101L)
+                val r=29f
+                val starCount=2600
+                val pts=ArrayList<Vector3>(starCount*4)
+                val norms=ArrayList<Vector3>(starCount*4)
+                val uvs=ArrayList<Vector2>(starCount*4)
+                val idx=ArrayList<Int>(starCount*6)
+                for(s in 0 until starCount) {
+                    val u=rng.nextFloat()
+                    // Concentrate crisp stars in the upper hemisphere & slightly above horizon
+                    val v=rng.nextFloat()
+                    val elev=if(v<0.15f) (rng.nextFloat()*0.18f-0.02f)*PI.toFloat()
+                        else asin((rng.nextFloat()*0.98f+0.02f).coerceIn(0f,1f))
+                    val az=u*2f*PI.toFloat()
+                    val cx=cos(elev)*sin(az)*r
+                    val cy=sin(elev)*r
+                    val cz=-cos(elev)*cos(az)*r
+                    val nx=-cx/r; val ny=-cy/r; val nz=-cz/r
+                    // Tangent basis perpendicular to star direction
+                    val tx=cos(az); val ty=0f; val tz=sin(az)
+                    val bx=ny*tz-nz*ty; val by=nz*tx-nx*tz; val bz=nx*ty-ny*tx
+                    val sizeRoll=rng.nextFloat()
+                    val half=when {
+                        sizeRoll>0.985f -> 0.095f
+                        sizeRoll>0.92f -> 0.062f
+                        sizeRoll>0.70f -> 0.040f
+                        else -> 0.026f
+                    }
+                    val base=pts.size
+                    pts.add(Vector3(cx-bx*half,cy-by*half,cz-bz*half))
+                    pts.add(Vector3(cx+tx*half,cy+ty*half,cz+tz*half))
+                    pts.add(Vector3(cx+bx*half,cy+by*half,cz+bz*half))
+                    pts.add(Vector3(cx-tx*half,cy-ty*half,cz-tz*half))
+                    repeat(4) {
+                        norms.add(Vector3(nx,ny,nz))
+                        uvs.add(Vector2(0.5f,0.5f))
+                    }
+                    idx.addAll(listOf(base,base+1,base+2,base,base+2,base+3))
+                }
+                val mesh=MeshResource.createWithMeshModel(
+                    MeshModel(positions=pts,triangleIndices=idx,normals=norms,uv0=uvs),
+                    BoundingBox(center=Vector3(0f,0f,0f),halfExtent=Vector3(r+1f,r+1f,r+1f)),
+                    "CinemaCrispStars",
+                )
+                starsEntity.components.set(ModelComponent(mesh,starsMaterial))
+                starsEntity.enabled=frame!=null && backdropMode==2
+                root.addChild(starsEntity)
+            }.onFailure { android.util.Log.w("Projection","Crisp starfield failed",it) }
             root.addChild(level)
             level.addChild(rig)
             rig.addChild(video)
@@ -648,6 +727,14 @@ internal fun ProjectionScreen() {
                 captionPanel=panel
                 panel.enabled=!burnsCaptions(view.projection)
                 transform.scaleVector=Vector3(2.3f,2.3f,1f)
+            }
+            panels.entity("danmaku")?.let { panel ->
+                rig.addChild(panel)
+                val transform=panel.components[TransformComponent::class.java] ?: TransformComponent().also { panel.components.set(it) }
+                danmakuPose=transform
+                danmakuPanel=panel
+                panel.enabled=frame!=null && engine.danmakuEnabled && danmakuSupported
+                transform.position=Vector3(0f,0f,-cinemaDistance*.955f)
             }
             panels.entity("hint")?.let { panel ->
                 rig.addChild(panel)
@@ -702,6 +789,11 @@ internal fun ProjectionScreen() {
             }
             AttachmentPanel("captions",IntSize(1600,420),AttachmentPanelComponent.Alignment.CENTER) {
                 GlassTheme { CaptionLine(Modifier.fillMaxSize(),true) }
+            }
+            AttachmentPanel("danmaku",IntSize(1920,1080),AttachmentPanelComponent.Alignment.CENTER) {
+                if(frame!=null && engine.danmakuEnabled && danmakuSupported) {
+                    DanmakuOverlay(Modifier.fillMaxSize())
+                }
             }
             AttachmentPanel("hint",IntSize(640,140),AttachmentPanelComponent.Alignment.CENTER) {
                 val hint=handEye.gestureHint
@@ -1230,6 +1322,11 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                 SourceIconChoice(if(engine.isPlaying) com.pico.mydouyin.spatial.R.drawable.ic_ctrl_pause else com.pico.mydouyin.spatial.R.drawable.ic_ctrl_play,if(engine.isPlaying) "暂停" else "播放",true) { engine.togglePlayPause() }
                 Spacer(Modifier.width(1.dp).height(24.dp).align(Alignment.CenterVertically).background(GlassInk.copy(alpha=.18f)))
                 SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_subtitles,"字幕",menu=="captions") { menu=if(menu=="captions") "" else "captions" }
+                if(Store.currentSession?.danmaku?.supported==true) {
+                    SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_danmaku,if(engine.danmakuEnabled) "关闭弹幕" else "开启弹幕",engine.danmakuEnabled) {
+                        engine.toggleDanmaku()
+                    }
+                }
                 if(Store.playQueue.size>1) {
                     SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_playlist,"播放列表",menu=="playlist") { menu=if(menu=="playlist") "" else "playlist" }
                 }

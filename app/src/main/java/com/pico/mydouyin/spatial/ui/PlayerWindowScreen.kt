@@ -614,7 +614,7 @@ private fun SpatialVideoSurface(
 }
 
 @Composable
-private fun DanmakuOverlay(modifier: Modifier = Modifier) {
+internal fun DanmakuOverlay(modifier: Modifier = Modifier) {
     val engine = SpatialAppStore.playbackEngine
     val danmaku = SpatialAppStore.danmakuEngine
     BoxWithConstraints(modifier) {
