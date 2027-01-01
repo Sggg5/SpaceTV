@@ -146,6 +146,7 @@ internal class CinemaPanels {
         val isLive = danmaku.isLiveMode
         val listState = rememberLazyListState()
         var follow by remember { mutableStateOf(true) }
+        var showSettings by remember { mutableStateOf(false) }
         val posSec = engine.positionMs / 1000.0
 
         // Pause auto-follow when the user scrolls manually.
@@ -169,14 +170,20 @@ internal class CinemaPanels {
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text("弹幕 (${items.size})", color = GlassInk, modifier = Modifier.weight(1f))
-            if (!follow) {
+            SourceChoice(if (engine.danmakuEnabled) "开" else "关", engine.danmakuEnabled) {
+                engine.toggleDanmaku()
+            }
+            SourceChoice("设置", showSettings) { showSettings = !showSettings }
+            if (!follow && !showSettings) {
                 SourceChoice("跟随") { follow = true }
             }
         }
-        if (items.isEmpty()) {
+        if (showSettings) {
+            DanmakuOptions { showSettings = false }
+        } else if (items.isEmpty()) {
             Text("当前视频暂无弹幕", color = GlassSecondary)
         } else {
             LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
