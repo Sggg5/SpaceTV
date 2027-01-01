@@ -289,14 +289,33 @@ internal fun HandEyeController(
             var dualCandidateStartMs = 0L
             var dualReleaseStartMs = 0L
             var dualCooldownUntilMs = 0L
+            var dualLastHintMs = 0L
+            var dualLastHintText = ""
             var dualStartMid = Vector3(0f, 0f, 0f)
             var dualStartSpread = 0.25f
+            var dualStartRollDeg = 0f
+            var dualStartYawDeg = 0f
             var dualStartPlacement = CinemaPlacement()
             var dualLivePlacement = CinemaPlacement()
+            var smoothYaw = 0f
+            var smoothPitch = 0f
+            var smoothRoll = 0f
+            var smoothZoom = 100f
+            var smoothDist = 7.5f
+
+            fun angleDeg(dy: Float, dx: Float): Float =
+                (kotlin.math.atan2(dy.toDouble(), dx.toDouble()) * 180.0 / kotlin.math.PI).toFloat()
+
+            fun wrapAngleDelta(delta: Float): Float {
+                var d = delta
+                while (d > 180f) d -= 360f
+                while (d < -180f) d += 360f
+                return d
+            }
 
             handProvider.dataFlow.collectLatest { data ->
                 val now = System.currentTimeMillis()
-                if (now - lastSampleMs < 33L) return@collectLatest
+                if (now - lastSampleMs < 16L) return@collectLatest
                 lastSampleMs = now
 
                 val hudOpen = latestHudVisible
@@ -313,7 +332,8 @@ internal fun HandEyeController(
                         ?: data.leftPinch?.takeIf { it.isReady && it.pinchValue > 0.72f }
 
                 // 1) Two-hand pinch screen placement (optical pinch is far more reliable than fist!).
-                //    Pull apart/together -> zoom; push forward/back -> distance; move left/right/up/down -> yaw/pitch.
+                //    Pull apart/together -> zoom; push forward/back -> distance;
+                //    twist (L/R differential Z) or pan X -> yaw; tilt (L/R Y) -> roll; pan Y -> pitch.
                 if (inCinema && !locked && curPlacement != null && latestOnPlace != null) {
                     if (bothPinch) {
                         dualReleaseStartMs = 0L
@@ -321,6 +341,8 @@ internal fun HandEyeController(
                         val rp = rightPinch!!.pinchPose.position
                         val mid = Vector3((lp.x + rp.x) * 0.5f, (lp.y + rp.y) * 0.5f, (lp.z + rp.z) * 0.5f)
                         val spread = dist3(lp, rp)
+                        val curRollDeg = angleDeg(rp.y - lp.y, rp.x - lp.x)
+                        val curYawDeg = angleDeg(-(rp.z - lp.z), rp.x - lp.x)
                         if (!dualActive) {
                             if (dualCandidateStartMs == 0L) dualCandidateStartMs = now
                             else if (now - dualCandidateStartMs >= 100L) {
@@ -332,29 +354,61 @@ internal fun HandEyeController(
                                 dualLivePlacement = curPlacement
                                 dualStartMid = mid
                                 dualStartSpread = spread.coerceAtLeast(0.08f)
+                                dualStartRollDeg = curRollDeg
+                                dualStartYawDeg = curYawDeg
+                                smoothYaw = curPlacement.yaw.toFloat()
+                                smoothPitch = curPlacement.pitch.toFloat()
+                                smoothRoll = curPlacement.roll.toFloat()
+                                smoothZoom = curPlacement.zoom.toFloat()
+                                smoothDist = curPlacement.distance
+                                dualLastHintMs = 0L
+                                dualLastHintText = ""
                             }
                         } else {
-                            val zoom = (dualStartPlacement.zoom + (spread - dualStartSpread) * 340f).toInt().coerceIn(50, 350)
-                            val dm = (dualStartPlacement.decimeters - (mid.z - dualStartMid.z) * 180f).toInt().coerceIn(25, 300)
-                            val yaw = (dualStartPlacement.yaw + (mid.x - dualStartMid.x) * 185f).toInt().coerceIn(-90, 90)
-                            val pitch = (dualStartPlacement.pitch + (mid.y - dualStartMid.y) * 165f).toInt().coerceIn(-60, 75)
+                            val dRoll = wrapAngleDelta(curRollDeg - dualStartRollDeg)
+                            val dYawZ = wrapAngleDelta(curYawDeg - dualStartYawDeg)
+                            val tgtZoom = (dualStartPlacement.zoom + (spread - dualStartSpread) * 340f).coerceIn(50f, 350f)
+                            val tgtDm = (dualStartPlacement.decimeters - (mid.z - dualStartMid.z) * 180f).coerceIn(25f, 300f)
+                            val tgtYaw = (dualStartPlacement.yaw + (mid.x - dualStartMid.x) * 150f + dYawZ * 1.15f).coerceIn(-90f, 90f)
+                            val tgtPitch = (dualStartPlacement.pitch + (mid.y - dualStartMid.y) * 165f).coerceIn(-60f, 75f)
+                            val tgtRoll = (dualStartPlacement.roll + dRoll * 0.9f).coerceIn(-45f, 45f)
+
+                            // Smooth exponential LERP to eliminate optical jitter & keep 60–90fps silky.
+                            val alpha = 0.34f
+                            smoothZoom += (tgtZoom - smoothZoom) * alpha
+                            smoothDist += (tgtDm / 10f - smoothDist) * alpha
+                            smoothYaw += (tgtYaw - smoothYaw) * alpha
+                            smoothPitch += (tgtPitch - smoothPitch) * alpha
+                            smoothRoll += (tgtRoll - smoothRoll) * alpha
+
                             dualLivePlacement = dualStartPlacement.copy(
-                                zoom = zoom,
-                                decimeters = dm,
-                                yaw = yaw,
-                                pitch = pitch,
+                                zoom = tgtZoom.toInt(),
+                                decimeters = tgtDm.toInt(),
+                                yaw = tgtYaw.toInt(),
+                                pitch = tgtPitch.toInt(),
+                                roll = tgtRoll.toInt(),
                             ).bounded()
                             latestLivePlacement?.invoke(
-                                dualLivePlacement.yaw.toFloat(),
-                                dualLivePlacement.pitch.toFloat(),
-                                dualLivePlacement.roll.toFloat(),
-                                dualLivePlacement.zoom.toFloat(),
-                                dualLivePlacement.distance,
-                                dualLivePlacement.sway,
+                                smoothYaw,
+                                smoothPitch,
+                                smoothRoll,
+                                smoothZoom,
+                                smoothDist,
+                                dualStartPlacement.sway,
                             )
-                            val ys = if (yaw >= 0) "+" else ""
-                            state.gestureProgress = ((zoom - 50f) / 300f).coerceIn(0f, 1f)
-                            state.gestureHint = "双手捏合 · 大小 $zoom% · ${String.format("%.1f", dualLivePlacement.distance)}m · 方向 $ys${yaw}°"
+
+                            // Throttle Compose hint texture updates (~12Hz) so HUD recomposition never drops frames!
+                            if (now - dualLastHintMs >= 80L) {
+                                val ys = if (dualLivePlacement.yaw >= 0) "+" else ""
+                                val rs = if (dualLivePlacement.roll >= 0) "+" else ""
+                                val hintText = "大小 ${dualLivePlacement.zoom}% · ${String.format("%.1f", dualLivePlacement.distance)}m · 转向 $ys${dualLivePlacement.yaw}° · 倾斜 $rs${dualLivePlacement.roll}°"
+                                if (hintText != dualLastHintText) {
+                                    dualLastHintText = hintText
+                                    dualLastHintMs = now
+                                    state.gestureProgress = ((smoothZoom - 50f) / 300f).coerceIn(0f, 1f)
+                                    state.gestureHint = hintText
+                                }
+                            }
                             return@collectLatest
                         }
                     } else {

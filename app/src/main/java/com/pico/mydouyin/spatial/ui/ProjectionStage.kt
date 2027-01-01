@@ -1,6 +1,7 @@
 package com.pico.mydouyin.spatial.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -815,35 +816,39 @@ internal fun ProjectionScreen() {
             }
             AttachmentPanel("danmaku",IntSize(2,2),AttachmentPanelComponent.Alignment.CENTER) {
             }
-            AttachmentPanel("hint",IntSize(820,176),AttachmentPanelComponent.Alignment.CENTER) {
+            AttachmentPanel("hint",IntSize(1080,176),AttachmentPanelComponent.Alignment.CENTER) {
                 val hint=handEye.gestureHint
                 val progress=handEye.gestureProgress
                 if(hint.isNotEmpty()) {
                     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
+                        val pillShape=if(progress!=null) RoundedCornerShape(28.dp) else RoundedCornerShape(999.dp)
                         Column(
                             Modifier
-                                .background(Color(0xFF141822),RoundedCornerShape(24.dp))
-                                .padding(horizontal=30.dp,vertical=16.dp),
+                                .background(Color(0xF01C2029),pillShape)
+                                .border(1.dp,Color.White.copy(alpha=0.22f),pillShape)
+                                .padding(horizontal=36.dp,vertical=if(progress!=null) 18.dp else 16.dp),
                             horizontalAlignment=Alignment.CenterHorizontally,
                             verticalArrangement=Arrangement.spacedBy(12.dp),
                         ) {
                             Text(
                                 text=hint,
-                                color=Color.White,
-                                fontSize=28.sp,
+                                color=Color(0xFFF5F7FA),
+                                fontSize=24.sp,
                                 fontWeight=androidx.compose.ui.text.font.FontWeight.Medium,
+                                maxLines=1,
+                                softWrap=false,
                             )
                             if(progress!=null) {
                                 Box(
                                     Modifier
-                                        .width(360.dp)
-                                        .height(10.dp)
-                                        .background(Color(0xFF3A4154),RoundedCornerShape(999.dp)),
+                                        .width(380.dp)
+                                        .height(6.dp)
+                                        .background(Color.White.copy(alpha=0.24f),RoundedCornerShape(999.dp)),
                                 ) {
                                     Box(
                                         Modifier
                                             .fillMaxWidth(progress.coerceIn(0.01f,1f))
-                                            .height(10.dp)
+                                            .height(6.dp)
                                             .background(Color.White,RoundedCornerShape(999.dp)),
                                     )
                                 }
