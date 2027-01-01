@@ -353,10 +353,10 @@ internal fun ProjectionScreen() {
         }
         val halfHeight=if(frame!=null) p.halfAngleTangent*frame.y else .33f
         val depth=if(cinema) distance*.75f else 1.6f
-        val barY=if(cinema) (halfHeight+.045f).coerceIn(.22f,.62f) else .25f
+        val barY=if(cinema) (halfHeight+.045f).coerceIn(.22f,.38f) else .25f
         controlPose?.apply {
             position=Vector3(0f,-depth*barY,-depth)
-            val scale=2.7f*depth/1.6f
+            val scale=2.4f*depth/1.6f
             scaleVector=Vector3(scale,scale,1f)
         }
         val inset=(halfHeight*.80f).coerceAtMost(.44f)
