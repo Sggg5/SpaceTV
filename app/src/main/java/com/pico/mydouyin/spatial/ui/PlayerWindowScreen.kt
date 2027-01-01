@@ -310,85 +310,54 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                         if (engine.danmakuEnabled) {
                             DanmakuOverlay(Modifier.fillMaxSize())
                         }
-                        // 2b. Seamless 2D <-> 3D radial prism shockwave (2D->3D outward, 3D->2D inward, zero black flash)
+                        // 2b. Seamless 2D <-> 3D silky organic white liquid ripple (matches PICO Photos spatial ripple)
                         if (scanProgress >= 0f) {
                             val p = scanProgress.coerceIn(0f, 1f)
                             val expand = scanExpandTo3D
-                            val envAlpha = kotlin.math.sin(p * kotlin.math.PI.toFloat()).coerceIn(0f, 1f).let { kotlin.math.sqrt(it) }
+                            val rp = if (expand) p else (1f - p)
+                            val env = kotlin.math.sin(p * kotlin.math.PI.toFloat()).coerceIn(0f, 1f).let { kotlin.math.sqrt(it) }
                             androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
                                 val w = size.width
                                 val h = size.height
                                 val cx = w * 0.5f
                                 val cy = h * 0.5f
-                                val maxR = kotlin.math.hypot(cx, cy) * 1.18f
-                                val rp = if (expand) p else (1f - p)
-                                val ringR = (rp * maxR).coerceAtLeast(18f)
-                                val ringBand = maxR * 0.26f
+                                val maxR = kotlin.math.hypot(cx, cy) * 1.15f
                                 val nc = drawContext.canvas.nativeCanvas
-                                nc.saveLayerAlpha(0f, 0f, w, h, (envAlpha * 255f).toInt().coerceIn(0, 255))
-                                val gridPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                                    style = android.graphics.Paint.Style.STROKE
-                                    strokeWidth = 2f
-                                }
-                                for (i in 1..6) {
-                                    val gr = maxR * (i / 6f)
-                                    val d = kotlin.math.abs(gr - ringR)
-                                    if (d < maxR * 0.36f) {
-                                        val ga = ((1f - d / (maxR * 0.36f)) * 145f).toInt().coerceIn(0, 255)
-                                        gridPaint.color = (ga shl 24) or (if (expand) 0x5CE1FF else 0xC084FC)
-                                        nc.drawCircle(cx, cy, gr, gridPaint)
+                                val waves = listOf(
+                                    Triple(rp, 1.0f, h * 0.085f),
+                                    Triple((rp - 0.14f).coerceIn(0f, 1f), 0.50f, h * 0.062f),
+                                )
+                                val segs = 128
+                                for ((wp, strength, band) in waves) {
+                                    if (wp <= 0.01f || wp >= 0.99f) continue
+                                    val baseR = wp * maxR
+                                    val path = android.graphics.Path()
+                                    for (i in 0..segs) {
+                                        val a = i * 2f * kotlin.math.PI.toFloat() / segs
+                                        val wave = (
+                                            kotlin.math.sin(a * 5f + p * 4.2f) * 0.50f +
+                                                kotlin.math.sin(a * 9f - p * 3.1f) * 0.30f +
+                                                kotlin.math.cos(a * 13f + p * 5.0f) * 0.20f
+                                            ) * (band * 0.42f)
+                                        val r = (baseR + wave).coerceAtLeast(2f)
+                                        val px = cx + kotlin.math.cos(a) * r
+                                        val py = cy + kotlin.math.sin(a) * r
+                                        if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
                                     }
+                                    path.close()
+                                    val pnt = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                        style = android.graphics.Paint.Style.STROKE
+                                    }
+                                    pnt.strokeWidth = band * 1.45f
+                                    pnt.color = ((env * strength * 90f).toInt().coerceIn(0, 255) shl 24) or 0xF5F8FF
+                                    nc.drawPath(path, pnt)
+                                    pnt.strokeWidth = band * 0.72f
+                                    pnt.color = ((env * strength * 125f).toInt().coerceIn(0, 255) shl 24) or 0xFFFFFF
+                                    nc.drawPath(path, pnt)
+                                    pnt.strokeWidth = band * 0.24f
+                                    pnt.color = ((env * strength * 165f).toInt().coerceIn(0, 255) shl 24) or 0xFFFFFF
+                                    nc.drawPath(path, pnt)
                                 }
-                                val innerEdge = (ringR - ringBand).coerceAtLeast(0f)
-                                val outerEdge = (ringR + ringBand * 0.32f).coerceAtLeast(innerEdge + 12f)
-                                val stopInner = (innerEdge / outerEdge).coerceIn(0f, 0.85f)
-                                val span = (1f - stopInner).coerceAtLeast(0.05f)
-                                val beamPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                                    shader = android.graphics.RadialGradient(
-                                        cx, cy, outerEdge,
-                                        intArrayOf(
-                                            0x000EA5E9,
-                                            0x442563EB,
-                                            0x998B5CF6.toInt(),
-                                            0xCCE879F9.toInt(),
-                                            0xEE38BDF8.toInt(),
-                                            0xFFFFFFFF.toInt(),
-                                            0x887DD3FC.toInt(),
-                                            0x00000000,
-                                        ),
-                                        floatArrayOf(
-                                            stopInner,
-                                            stopInner + span * 0.25f,
-                                            stopInner + span * 0.48f,
-                                            stopInner + span * 0.66f,
-                                            stopInner + span * 0.78f,
-                                            stopInner + span * 0.87f,
-                                            stopInner + span * 0.94f,
-                                            1f,
-                                        ),
-                                        android.graphics.Shader.TileMode.CLAMP,
-                                    )
-                                }
-                                nc.drawCircle(cx, cy, outerEdge, beamPaint)
-                                val corePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                                    style = android.graphics.Paint.Style.STROKE
-                                    strokeWidth = 3.8f
-                                    color = 0xFFFFFFFF.toInt()
-                                    alpha = 235
-                                }
-                                nc.drawCircle(cx, cy, ringR, corePaint)
-                                val rng = java.util.Random(77L)
-                                val sparkPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-                                for (i in 0 until 28) {
-                                    val baseA = i * 2f * kotlin.math.PI.toFloat() / 28f + p * (if (expand) 0.8f else -0.8f)
-                                    val jitterR = (rng.nextFloat() - 0.5f) * ringBand * 0.55f
-                                    val sr = (ringR + jitterR).coerceAtLeast(4f)
-                                    val rad = 2.8f + rng.nextFloat() * 6.5f
-                                    val col = when (i % 3) { 0 -> 0xFFFFFF; 1 -> 0x7DD3FC; else -> 0xE879F9 }
-                                    sparkPaint.color = ((140f + rng.nextFloat() * 115f).toInt().coerceIn(0, 255) shl 24) or col
-                                    nc.drawCircle(cx + kotlin.math.cos(baseA) * sr, cy + kotlin.math.sin(baseA) * sr, rad, sparkPaint)
-                                }
-                                nc.restore()
                             }
                         }
                 

@@ -288,6 +288,40 @@ internal class StereoRenderer(
         }
     }
 
+    /** Captures the current video region (left eye if SBS) as a Bitmap for seamless freeze-frame transitions. */
+    fun captureSnapshot(callback: (android.graphics.Bitmap?) -> Unit) {
+        gl.post {
+            val result = runCatching {
+                if (closed || outputWidth <= 0 || outputHeight <= 0) return@runCatching null
+                val srcW = if (packedMode == 9 && cinema != null) (outputWidth / 2).coerceAtLeast(1) else outputWidth
+                val srcH = (cinema?.height ?: outputHeight).coerceIn(1, outputHeight)
+                // Re-render current frame to default framebuffer so glReadPixels always grabs valid pixels.
+                if (frameId > 0) {
+                    glBindFramebuffer(GL_FRAMEBUFFER, 0)
+                    render(false)
+                }
+                val buf = ByteBuffer.allocateDirect(srcW * srcH * 4).order(java.nio.ByteOrder.nativeOrder())
+                glBindFramebuffer(GL_FRAMEBUFFER, 0)
+                glReadPixels(0, 0, srcW, srcH, GL_RGBA, GL_UNSIGNED_BYTE, buf)
+                buf.rewind()
+                val full = android.graphics.Bitmap.createBitmap(srcW, srcH, android.graphics.Bitmap.Config.ARGB_8888)
+                full.copyPixelsFromBuffer(buf)
+                // Flip vertically from GL bottom-left origin to Android top-left Bitmap origin & scale down to 768px wide.
+                val scaleW = srcW.coerceAtMost(768)
+                val scaleH = (srcH.toFloat() * scaleW / srcW).toInt().coerceAtLeast(1)
+                val m = android.graphics.Matrix().apply {
+                    preScale(scaleW.toFloat() / srcW, -scaleH.toFloat() / srcH)
+                    postTranslate(0f, scaleH.toFloat())
+                }
+                val out = android.graphics.Bitmap.createBitmap(scaleW, scaleH, android.graphics.Bitmap.Config.ARGB_8888)
+                android.graphics.Canvas(out).drawBitmap(full, m, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                full.recycle()
+                out
+            }.getOrNull()
+            main.post { callback(result) }
+        }
+    }
+
     fun start() {
         gl.post {
             guarded {

@@ -38,8 +38,15 @@ internal class ScanSweepOverlay {
 
     private var activeTex: TextureResource? = null
     private var prevTex: TextureResource? = null
+    private var freezeFrame: Bitmap? = null
     private var meshKey = ""
     private var visible = false
+
+    fun setFreezeFrame(bmp: Bitmap?) {
+        val old = freezeFrame
+        freezeFrame = bmp
+        if (old != null && old !== bmp && !old.isRecycled) runCatching { old.recycle() }
+    }
 
     fun setMesh(spec: ViewSpec, aspect: Float, frame: CinemaFrame?) {
         val f = frame ?: return
@@ -75,8 +82,16 @@ internal class ScanSweepOverlay {
         prevTex = activeTex
         activeTex = tex
         bmp.recycle()
-        // Smooth fade-in and fade-out directly over the video frame
-        val alpha = sin(p * PI.toFloat()).coerceIn(0f, 1f).pow(0.45f)
+        // When we have the real frozen last video frame, hold full opacity while the new 3D/2D
+        // surface initializes, then smoothly dissolve directly onto the live frame!
+        val alpha = if (freezeFrame != null) {
+            when {
+                p < 0.72f -> 1f
+                else -> ((1f - p) / 0.28f).coerceIn(0f, 1f).pow(1.2f)
+            }
+        } else {
+            sin(p * PI.toFloat()).coerceIn(0f, 1f).pow(0.45f)
+        }
         material.setBaseColor(Color4(1f, 1f, 1f, alpha))
         visible = true
     }
@@ -85,10 +100,12 @@ internal class ScanSweepOverlay {
         if (!visible) return
         visible = false
         material.setBaseColor(Color4(1f, 1f, 1f, 0f))
+        setFreezeFrame(null)
     }
 
     fun release() {
         visible = false
+        setFreezeFrame(null)
         runCatching { prevTex?.close() }
         runCatching { activeTex?.close() }
         runCatching { material.close() }
@@ -105,101 +122,65 @@ internal class ScanSweepOverlay {
         val hf = h.toFloat()
         val cx = wf * 0.5f
         val cy = hf * 0.5f
-        val maxR = hypot(cx, cy) * 1.18f
+        val maxR = hypot(cx, cy) * 1.15f
 
-        // Pure transparent canvas so the iridescent shockwave plays directly ON TOP of the real
-        // video picture (zero opaque blue cover!).
+        // 0. Draw frozen real last video frame underneath the water ripple so ZERO black flash appears!
+        freezeFrame?.takeIf { !it.isRecycled }?.let { snap ->
+            canvas.drawBitmap(snap, null, android.graphics.RectF(0f, 0f, wf, hf), Paint(Paint.FILTER_BITMAP_FLAG))
+        }
+
+        // Direction: 2D->3D expands center->outward; 3D->2D contracts outward->center
         val rp = if (expandTo3D) progress else (1f - progress)
-        val ringR = (rp * maxR).coerceAtLeast(18f)
-        val ringBand = maxR * 0.26f
+        val env = sin(progress * PI.toFloat()).coerceIn(0f, 1f).pow(0.55f)
 
-        // 2. Concentric holographic depth grid rings & radial spokes
-        val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 1.6f
-        }
-        for (i in 1..6) {
-            val gr = maxR * (i / 6f)
-            val d = abs(gr - ringR)
-            if (d < maxR * 0.36f) {
-                val glow = (1f - d / (maxR * 0.36f)).pow(1.5f)
-                val ga = (glow * 145f).toInt().coerceIn(0, 255)
-                gridPaint.color = (ga shl 24) or (if (expandTo3D) 0x5CE1FF else 0xC084FC)
-                canvas.drawCircle(cx, cy, gr, gridPaint)
+        // Two silky organic undulating white liquid-water ripples (matches PICO Photos spatial ripple)
+        val waves = listOf(
+            Triple(rp, 1.0f, hf * 0.085f),
+            Triple((rp - 0.14f).coerceIn(0f, 1f), 0.50f, hf * 0.062f),
+        )
+        val segs = 128
+        for ((wp, strength, band) in waves) {
+            if (wp <= 0.01f || wp >= 0.99f) continue
+            val baseR = wp * maxR
+            val path = android.graphics.Path()
+            for (i in 0..segs) {
+                val a = i * 2f * PI.toFloat() / segs
+                // Gentle organic liquid undulation along the ring edge
+                val wave = (
+                    sin(a * 5f + progress * 4.2f) * 0.50f +
+                        sin(a * 9f - progress * 3.1f) * 0.30f +
+                        cos(a * 13f + progress * 5.0f) * 0.20f
+                    ) * (band * 0.42f)
+                val r = (baseR + wave).coerceAtLeast(2f)
+                val px = cx + cos(a) * r
+                val py = cy + sin(a) * r
+                if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
             }
-        }
-        val spokes = 16
-        for (i in 0 until spokes) {
-            val a = i * 2f * PI.toFloat() / spokes
-            val rIn = (ringR - ringBand * 0.9f).coerceAtLeast(0f)
-            val rOut = (ringR + ringBand * 0.35f).coerceAtMost(maxR)
-            if (rOut > rIn) {
-                val sa = 85
-                gridPaint.color = (sa shl 24) or (if (expandTo3D) 0x7DD3FC else 0xE879F9)
-                canvas.drawLine(
-                    cx + cos(a) * rIn, cy + sin(a) * rIn,
-                    cx + cos(a) * rOut, cy + sin(a) * rOut,
-                    gridPaint,
-                )
+            path.close()
+            // Soft outer feathered glow crest
+            val glowAlpha = (env * strength * 90f).toInt().coerceIn(0, 255)
+            val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = band * 1.45f
+                color = (glowAlpha shl 24) or 0xF5F8FF
             }
-        }
-
-        // 3. Expanding / Imploding iridescent prism shockwave ring
-        val innerEdge = (ringR - ringBand).coerceAtLeast(0f)
-        val outerEdge = (ringR + ringBand * 0.32f).coerceAtLeast(innerEdge + 12f)
-        val stopInner = (innerEdge / outerEdge).coerceIn(0f, 0.85f)
-        val span = (1f - stopInner).coerceAtLeast(0.05f)
-        val beamPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = android.graphics.RadialGradient(
-                cx, cy, outerEdge,
-                intArrayOf(
-                    0x000EA5E9,
-                    0x442563EB,
-                    0x998B5CF6.toInt(),
-                    0xCCE879F9.toInt(),
-                    0xEE38BDF8.toInt(),
-                    0xFFFFFFFF.toInt(),
-                    0x887DD3FC.toInt(),
-                    0x00000000,
-                ),
-                floatArrayOf(
-                    stopInner,
-                    stopInner + span * 0.25f,
-                    stopInner + span * 0.48f,
-                    stopInner + span * 0.66f,
-                    stopInner + span * 0.78f,
-                    stopInner + span * 0.87f,
-                    stopInner + span * 0.94f,
-                    1f,
-                ),
-                Shader.TileMode.CLAMP,
-            )
-        }
-        canvas.drawCircle(cx, cy, outerEdge, beamPaint)
-
-        // 4. Razor-sharp glowing white shockwave ring edge
-        val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 3.6f
-            color = 0xFFFFFFFF.toInt()
-            alpha = 235
-        }
-        canvas.drawCircle(cx, cy, ringR, corePaint)
-
-        // 5. Shimmering sparkle flares riding along the radial ring
-        val rng = java.util.Random(77L)
-        val sparkPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        for (i in 0 until 28) {
-            val baseA = i * 2f * PI.toFloat() / 28f + progress * (if (expandTo3D) 0.8f else -0.8f)
-            val jitterR = (rng.nextFloat() - 0.5f) * ringBand * 0.55f
-            val sr = (ringR + jitterR).coerceAtLeast(4f)
-            val sx = cx + cos(baseA) * sr
-            val sy = cy + sin(baseA) * sr
-            val rad = 2.8f + rng.nextFloat() * 6.5f
-            val col = when (i % 3) { 0 -> 0xFFFFFF; 1 -> 0x7DD3FC; else -> 0xE879F9 }
-            val sAlpha = (140f + rng.nextFloat() * 115f).toInt().coerceIn(0, 255)
-            sparkPaint.color = (sAlpha shl 24) or col
-            canvas.drawCircle(sx, sy, rad, sparkPaint)
+            canvas.drawPath(path, glowPaint)
+            // Medium silky frosted-white water band
+            val midAlpha = (env * strength * 125f).toInt().coerceIn(0, 255)
+            val midPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = band * 0.72f
+                color = (midAlpha shl 24) or 0xFFFFFF
+            }
+            canvas.drawPath(path, midPaint)
+            // Delicate soft-white crest highlight
+            val crestAlpha = (env * strength * 165f).toInt().coerceIn(0, 255)
+            val crestPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = band * 0.24f
+                color = (crestAlpha shl 24) or 0xFFFFFF
+            }
+            canvas.drawPath(path, crestPaint)
         }
         return bmp
     }
