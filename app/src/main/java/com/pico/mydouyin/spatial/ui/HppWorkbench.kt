@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -38,9 +39,9 @@ internal fun SourceChoice(label:String,active:Boolean=false,click:()->Unit) {
     Button(
         modifier=Modifier
             .cinemaKey(active)
+            .clip(shape)
             .then(if(hovered) Modifier.border(2.dp,Color.White.copy(alpha=0.78f),shape) else Modifier)
-            .hoverable(hoverSource)
-            .spatialHoverEffect(),
+            .hoverable(hoverSource),
         onClick=click,
         size=ButtonDefaults.Small,
         colors=ButtonDefaults.buttonColors(containerColor=bg,contentColor=if(hovered) Color.White else GlassInk),
@@ -61,9 +62,9 @@ internal fun SourceIconChoice(iconRes:Int,contentDescription:String,active:Boole
     Button(
         modifier=Modifier
             .cinemaKey(active)
+            .clip(shape)
             .then(if(hovered) Modifier.border(2.dp,Color.White.copy(alpha=0.78f),shape) else Modifier)
-            .hoverable(hoverSource)
-            .spatialHoverEffect(),
+            .hoverable(hoverSource),
         onClick=click,
         size=ButtonDefaults.Small,
         colors=ButtonDefaults.buttonColors(containerColor=bg,contentColor=if(hovered) Color.White else GlassInk),

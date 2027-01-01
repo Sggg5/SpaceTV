@@ -1121,25 +1121,13 @@ internal fun FullWidthSeekBar(
     val latestRange by rememberUpdatedState(valueRange)
     val latestChange by rememberUpdatedState(onValueChange)
     val latestFinish by rememberUpdatedState(onValueChangeFinished)
-    val trackHeight = if (focused) 10.dp else 7.dp
-    val thumbSize = if (focused) 26.dp else 20.dp
+    val trackHeight = if (focused) 9.dp else 7.dp
+    val thumbSize = if (dragging) 32.dp else if (hovered) 28.dp else 20.dp
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .height(38.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .then(
-                if (focused) Modifier
-                    .background(Color.White.copy(alpha = if (dragging) 0.16f else 0.10f), RoundedCornerShape(999.dp))
-                    .border(
-                        width = if (dragging) 1.5.dp else 1.dp,
-                        color = Color.White.copy(alpha = if (dragging) 0.55f else 0.34f),
-                        shape = RoundedCornerShape(999.dp),
-                    )
-                else Modifier
-            )
             .hoverable(hoverSource)
-            .padding(horizontal = 6.dp)
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -1191,10 +1179,6 @@ internal fun FullWidthSeekBar(
                 .offset(x = thumbOffset)
                 .size(thumbSize)
                 .background(Color.White, CircleShape)
-                .then(
-                    if (focused) Modifier.border(2.5.dp, Color.White.copy(alpha = 0.55f), CircleShape)
-                    else Modifier
-                )
         )
     }
 }

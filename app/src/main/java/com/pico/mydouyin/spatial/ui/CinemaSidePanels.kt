@@ -118,7 +118,6 @@ internal class CinemaPanels {
                                 ) else Modifier
                             )
                             .hoverable(itemHover)
-                            .spatialHoverEffect()
                             .clickable { Store.playCard(card,queue) }
                             .padding(horizontal=14.dp,vertical=12.dp),
                         verticalAlignment=Alignment.CenterVertically,

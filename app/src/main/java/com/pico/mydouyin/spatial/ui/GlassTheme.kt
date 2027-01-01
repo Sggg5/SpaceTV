@@ -8,6 +8,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -101,8 +102,8 @@ internal fun Modifier.cinemaKey(active:Boolean): Modifier {
 internal fun Modifier.gazeHoverHighlight(shape: Shape = RoundedCornerShape(14.dp)): Modifier {
     val hoverSource = remember { MutableInteractionSource() }
     val hovered by hoverSource.collectIsHoveredAsState()
-    return hoverable(hoverSource)
-        .spatialHoverEffect()
+    return clip(shape)
+        .hoverable(hoverSource)
         .then(
             if (hovered) Modifier
                 .background(Color.White.copy(alpha = 0.14f), shape)
