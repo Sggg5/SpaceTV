@@ -428,21 +428,22 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                         CaptionLine(Modifier.align(captionAlign).fillMaxWidth(.92f)
                             .padding(top=if(captionPosition==0) 36.dp else 0.dp,
                                 bottom=if(captionPosition!=2) 0.dp else if(visible) 180.dp else 32.dp))
-                        // Sleek frosted glass capsule floating inside the bottom of the video frame.
+                        // Sleek high-contrast frosted dark capsule floating inside the bottom of the video frame.
                         if (visible) {
                             Box(
                                 Modifier
                                     .align(Alignment.BottomCenter)
                                     .widthIn(max = 1420.dp)
                                     .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
                             ) {
                                 CinemaGlassTheme {
                                     Column(
                                         Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(24.dp))
-                                            .cinemaSurface()
+                                            .clip(RoundedCornerShape(22.dp))
+                                            .background(Color(0xDC111622))
+                                            .padding(horizontal = 6.dp, vertical = 4.dp)
                                     ) {
                                 var options by remember { mutableStateOf(false) }
                                 if (editingFormat) {
@@ -941,8 +942,8 @@ private fun PlaybackControls(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (route == StereoRoute.PICO) {
             androidx.compose.foundation.layout.FlowRow(
