@@ -287,6 +287,7 @@ internal fun ProjectionScreen() {
     var danmakuPanel by remember { mutableStateOf<Entity?>(null) }
     var hintPanel by remember { mutableStateOf<Entity?>(null) }
     val captionOverlay=remember { CaptionOverlay() }
+    val danmakuOverlay=remember { DanmakuStageOverlay() }
     val scanSweep=remember { ScanSweepOverlay() }
     var scanTrigger by remember { mutableIntStateOf(0) }
     var scanExpandTo3D by remember { mutableStateOf(true) }
@@ -590,6 +591,7 @@ internal fun ProjectionScreen() {
             runCatching { bProvider?.removeControllerActionListener(bListener);bProvider?.stop() }
             root.destroy()
             captionOverlay.release()
+            danmakuOverlay.release()
             scanSweep.release()
             starryTexture?.let { runCatching { it.close() } }
             starryTexture=null
@@ -769,6 +771,7 @@ internal fun ProjectionScreen() {
                 transform.scaleVector=Vector3(1.1f,1.1f,1f)
             }
             video.addChild(captionOverlay.entity)
+            video.addChild(danmakuOverlay.entity)
             video.addChild(scanSweep.entity)
             initialized=true
         },
@@ -959,6 +962,8 @@ internal fun ProjectionScreen() {
         }
         if(burnCaptions) runCatching { captionOverlay.setMesh(geometry,aspect,frame) }
             .onFailure { android.util.Log.w("Projection","Caption overlay mesh failed",it) }
+        if(frame!=null) runCatching { danmakuOverlay.setMesh(geometry,frame) }
+            .onFailure { android.util.Log.w("Projection","Danmaku overlay mesh failed",it) }
         if(frame!=null) runCatching { scanSweep.setMesh(geometry,aspect,frame) }
             .onFailure { android.util.Log.w("Projection","Scan sweep mesh failed",it) }
     }
@@ -986,6 +991,25 @@ internal fun ProjectionScreen() {
         }
         runCatching { captionOverlay.show(captionSnap,aspect) }
             .onFailure { android.util.Log.w("Projection","Caption overlay texture failed",it) }
+    }
+    LaunchedEffect(initialized,frame,engine.danmakuEnabled,danmakuSupported,aspect) {
+        if(!initialized || frame==null || !engine.danmakuEnabled || !danmakuSupported) {
+            danmakuOverlay.hide()
+            return@LaunchedEffect
+        }
+        val dEngine=engine.danmakuEngine
+        while(true) {
+            val items=dEngine.visibleItems
+            if(items.isEmpty()) {
+                danmakuOverlay.hide()
+            } else {
+                val ds=engine.danmakuSettings
+                val clockSec=engine.danmakuClockMs()/1000.0
+                runCatching { danmakuOverlay.update(items,clockSec,ds.seconds,ds,aspect) }
+                    .onFailure { android.util.Log.w("Projection","Danmaku overlay render failed",it) }
+            }
+            delay(50L)
+        }
     }
     DisposableEffect(packedMode,width,height,frame,route,displayMode,frame==null && view.eyes.alphaMode!=0,if(route!=StereoRoute.FLAT) session?.streamUrl else null) {
         val material=VideoMaterial(if(frame!=null || view.eyes.alphaMode!=0) BlendingMode.TRANSPARENT else BlendingMode.OPAQUE,displayMode,MaterialCullingMode.NONE)
@@ -1103,7 +1127,19 @@ internal fun FullWidthSeekBar(
         modifier = modifier
             .fillMaxWidth()
             .height(38.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .then(
+                if (focused) Modifier
+                    .background(Color.White.copy(alpha = if (dragging) 0.16f else 0.10f), RoundedCornerShape(999.dp))
+                    .border(
+                        width = if (dragging) 1.5.dp else 1.dp,
+                        color = Color.White.copy(alpha = if (dragging) 0.55f else 0.34f),
+                        shape = RoundedCornerShape(999.dp),
+                    )
+                else Modifier
+            )
             .hoverable(hoverSource)
+            .padding(horizontal = 6.dp)
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -1142,19 +1178,23 @@ internal fun FullWidthSeekBar(
             Modifier
                 .fillMaxWidth()
                 .height(trackHeight)
-                .background(GlassInk.copy(alpha = 0.24f), RoundedCornerShape(999.dp))
+                .background(GlassInk.copy(alpha = if (focused) 0.36f else 0.24f), RoundedCornerShape(999.dp))
         )
         Box(
             Modifier
                 .fillMaxWidth(fraction.coerceAtLeast(0.001f))
                 .height(trackHeight)
-                .background(Color.White.copy(alpha = 0.92f), RoundedCornerShape(999.dp))
+                .background(Color.White.copy(alpha = if (focused) 1f else 0.92f), RoundedCornerShape(999.dp))
         )
         Box(
             Modifier
                 .offset(x = thumbOffset)
                 .size(thumbSize)
                 .background(Color.White, CircleShape)
+                .then(
+                    if (focused) Modifier.border(2.5.dp, Color.White.copy(alpha = 0.55f), CircleShape)
+                    else Modifier
+                )
         )
     }
 }
