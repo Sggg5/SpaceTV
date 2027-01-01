@@ -26,9 +26,9 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-// Pulls each danmaku quad 4cm closer along the screen normal toward the viewer so it never
-// z-fights with either flat or curved cinema screens.
-private const val DANMAKU_NORMAL_OFFSET = 0.04f
+// Staggered 3D floating depths (meters in front of the screen normal) so adjacent rows
+// feel layered and spacious in stereoscopic view while never touching the video screen.
+private val DANMAKU_DEPTH_LAYERS = floatArrayOf(0.46f, 0.28f, 0.14f)
 private const val DANMAKU_MAX_ACTIVE = 28
 private const val DANMAKU_FONT_PX = 128f
 
@@ -189,8 +189,9 @@ internal class DanmakuStageOverlay {
                 nz = 1f
             }
 
-            val px = localX + nx * DANMAKU_NORMAL_OFFSET
-            val pz = localZ - distance + nz * DANMAKU_NORMAL_OFFSET
+            val rowDepth = DANMAKU_DEPTH_LAYERS[row % DANMAKU_DEPTH_LAYERS.size]
+            val px = localX + nx * rowDepth
+            val pz = localZ - distance + nz * rowDepth
             val wx = px * c - pz * s
             val wz = px * s + pz * c
 

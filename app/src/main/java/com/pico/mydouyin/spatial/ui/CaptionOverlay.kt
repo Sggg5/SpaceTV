@@ -140,7 +140,8 @@ private fun captionOverlayModel(spec: ViewSpec, aspect: Float, frame: CinemaFram
     val halfWidth = frame.x * half
     val halfAngle = (spec.curveDeg.coerceIn(0, 160) * 0.5f) * PI.toFloat() / 180f
     val segments = if (halfAngle > 0.001f) 64 else 1
-    val normalOffset = 0.05f
+    // Float subtitles cleanly 22cm in front of the cinema screen for natural spatial depth.
+    val normalOffset = 0.22f
     val points = ArrayList<Vector3>(2 * (segments + 1))
     val normals = ArrayList<Vector3>(2 * (segments + 1))
     val uv = ArrayList<Vector2>(2 * (segments + 1))
