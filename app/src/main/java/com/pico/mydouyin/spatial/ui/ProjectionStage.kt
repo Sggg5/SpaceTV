@@ -52,9 +52,6 @@ internal object ProjectionStage {
         active=true
         var ok=false
         try {
-            // Give PlayerWindowScreen's SpatialVideoSurface a moment to unmount & release its
-            // NativeStereoOutput / EGLContext before the immersive Stage allocates a fresh one.
-            delay(120L)
             val result=nav.openStage(id,style=if(cinema) StageStyle.Mixed else StageStyle.Full)
             android.util.Log.i("Projection","Stage result $result")
             ok=result is OpenStageResult.Allowed
@@ -962,10 +959,14 @@ internal fun ProjectionScreen() {
         material.toGlobal()
         var obsolete=false
         var released=false
+        var myInputSurface:android.view.Surface?=null
         var closePipeline:()->Unit={}
         fun release() {
             if(released) return
             released=true
+            // Safely detach MediaCodec ONLY if this pipeline's surface is still attached!
+            engine.detachIfCurrent(myInputSurface)
+            myInputSurface=null
             material.unbindSurfaceRenderTexture()
             closePipeline()
             material.close()
@@ -998,12 +999,12 @@ internal fun ProjectionScreen() {
         val renderer=if(output!=null && packedMode!=0) {
             StereoRenderer(assets,output,{ surface ->
                 if(!obsolete) when(route) {
-                    StereoRoute.FLAT -> engine.attachProjection(surface)
+                    StereoRoute.FLAT -> { myInputSurface=surface; engine.attachProjection(surface) }
                     StereoRoute.PICO -> native=NativeStereoOutput(app,strength,{engine.videoColor},{engine.isPlaying},
-                        {if(!obsolete) engine.attachProjection(it)},{if(!obsolete) nativeFailed=true}).also {
+                        {if(!obsolete) { myInputSurface=it; engine.attachProjection(it) }},{if(!obsolete) nativeFailed=true}).also {
                             it.start(surface,width,height,engine.stereoFrameRate())
                         }
-                    StereoRoute.AI -> ai=StereoRenderer(assets,surface,{if(!obsolete) engine.attachProjection(it)},{ if(!obsolete) {
+                    StereoRoute.AI -> ai=StereoRenderer(assets,surface,{if(!obsolete) { myInputSurface=it; engine.attachProjection(it) }},{ if(!obsolete) {
                         sides.conversion=false
                         Store.showToast("转 3D 不可用，已恢复 2D")
                     } },videoColor={engine.videoColor}).also { it.start() }
@@ -1020,7 +1021,7 @@ internal fun ProjectionScreen() {
                 it.adjust(view.eyes)
             }
         } else {
-            if(output!=null) { engine.attachProjection(output); present() } else exit()
+            if(output!=null) { myInputSurface=output; engine.attachProjection(output); present() } else exit()
             null
         }
         closePipeline={

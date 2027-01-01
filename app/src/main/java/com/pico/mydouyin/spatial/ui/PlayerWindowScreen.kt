@@ -639,11 +639,15 @@ private fun SpatialVideoSurface(
 
             var obsolete = false
             var released = false
+            var myInputSurface: android.view.Surface? = null
             var native: NativeStereoOutput? = null
             var renderer: StereoRenderer? = null
             fun releaseThis() {
                 if (released) return
                 released = true
+                // Guarantee ExoPlayer releases this surface BEFORE closing srt / converter!
+                engine.detachIfCurrent(myInputSurface)
+                myInputSurface = null
                 runCatching { videoMaterial.unbindSurfaceRenderTexture() }
                 when {
                     native != null -> native?.close { srt.close() }
@@ -685,7 +689,7 @@ private fun SpatialVideoSurface(
                 nativeSize != null -> {
                     native=NativeStereoOutput(
                         app,strength,{engine.videoColor},{engine.isPlaying},
-                        ready={ if (!obsolete) onSurfaceReady(it) },
+                        ready={ if (!obsolete) { myInputSurface = it; onSurfaceReady(it) } },
                         fallback={ if (!obsolete) onFailure() },
                         onFirstFrame={ presentThis() },
                     )
@@ -693,7 +697,7 @@ private fun SpatialVideoSurface(
                 }
                 stereo || mapColor -> renderer=StereoRenderer(
                     app.assets,output,
-                    ready={ if (!obsolete) onSurfaceReady(it) },
+                    ready={ if (!obsolete) { myInputSurface = it; onSurfaceReady(it) } },
                     fallback={ if (!obsolete) onFailure() },
                     packedMode=if(stereo) 0 else 5,
                     videoColor={engine.videoColor},
@@ -705,6 +709,7 @@ private fun SpatialVideoSurface(
                     it.start()
                 }
                 else -> {
+                    myInputSurface = output
                     onSurfaceReady(output)
                     presentThis()
                 }

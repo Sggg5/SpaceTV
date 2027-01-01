@@ -235,8 +235,9 @@ class SpatialPlaybackEngine(
     private var projectionSurface: Surface? = null
 
     fun attachProjection(surface: Surface?) {
-        projectionSurface = surface
-        val target = surface ?: if (com.pico.mydouyin.spatial.ui.ProjectionStage.active) null else attachedSurface
+        val valid = surface?.takeIf { it.isValid }
+        projectionSurface = valid
+        val target = valid ?: if (com.pico.mydouyin.spatial.ui.ProjectionStage.active) null else attachedSurface?.takeIf { it.isValid }
         if (target == null) {
             player?.clearVideoSurface()
         } else {
@@ -244,14 +245,30 @@ class SpatialPlaybackEngine(
         }
     }
 
+    /** Safely detaches [surface] ONLY if ExoPlayer is currently targeting it (prevents released-surface crash). */
+    fun detachIfCurrent(surface: Surface?) {
+        if (surface == null) return
+        if (projectionSurface === surface) {
+            projectionSurface = null
+            player?.clearVideoSurface()
+        }
+        if (attachedSurface === surface) {
+            attachedSurface = null
+            if (projectionSurface == null) player?.clearVideoSurface()
+        }
+    }
+
     internal fun stereoFrameRate(): Float =
         player?.videoFormat?.frameRate?.takeIf { it.isFinite() && it > 0f } ?: 30f
 
     fun attachSurface(surface: Surface?, converting: Boolean = false) {
+        val valid = surface?.takeIf { it.isValid }
         this.converting = converting
-        attachedSurface = surface
+        attachedSurface = valid
         scope.launch(Dispatchers.Main.immediate) {
-            if (projectionSurface == null) player?.setVideoSurface(surface)
+            if (projectionSurface == null) {
+                if (valid == null) player?.clearVideoSurface() else player?.setVideoSurface(valid)
+            }
         }
     }
 
