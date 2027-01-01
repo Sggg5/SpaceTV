@@ -274,12 +274,14 @@ internal fun LibraryWorkbench(
                         LazyColumn(modifier=Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                             items(folders,key={"folder:"+it}) { name ->
                                 Row(Modifier.fillMaxWidth().background(GlassButton,RoundedCornerShape(14.dp))
+                                    .gazeHoverHighlight(RoundedCornerShape(14.dp))
                                     .clickable { localFolder=prefix+name }.padding(12.dp)) {
                                     Text("📁  $name",color=GlassInk,maxLines=1)
                                 }
                             }
                             itemsIndexed(videos,key={_,f->"video:"+f.key}) { i,film ->
                                 Row(Modifier.fillMaxWidth().background(GlassButton,RoundedCornerShape(14.dp))
+                                    .gazeHoverHighlight(RoundedCornerShape(14.dp))
                                     .clickable { onPlay(cards[i],cards) }.padding(12.dp)) {
                                     Column(Modifier.weight(1f)) {
                                         Text(film.title,color=GlassInk,maxLines=1)

@@ -193,6 +193,7 @@ internal class CinemaPanels {
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(if (isCurrent) GlassActive else GlassButton)
+                            .gazeHoverHighlight(RoundedCornerShape(12.dp))
                             .clickable(enabled = !isLive) {
                                 engine.seekTo(ts * 1000L)
                                 follow = true

@@ -713,6 +713,7 @@ internal fun BrowserWorkbench(
                             Row(
                                 Modifier.fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
+                                    .gazeHoverHighlight(RoundedCornerShape(10.dp))
                                     .clickable { playInCinema(item) }
                                     .padding(horizontal = 8.dp, vertical = 6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -760,6 +761,7 @@ internal fun BrowserWorkbench(
                             Row(
                                 Modifier.fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
+                                    .gazeHoverHighlight(RoundedCornerShape(12.dp))
                                     .clickable { navigate(bm.url) }
                                     .padding(10.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),

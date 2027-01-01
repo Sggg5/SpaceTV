@@ -3,6 +3,13 @@ package com.pico.mydouyin.spatial.ui
 import androidx.compose.runtime.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Shape
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -87,4 +94,19 @@ internal fun Modifier.cinemaKey(active:Boolean): Modifier {
     val rim = if (active) Color(0x779BCEFF) else Color(0x38FFFFFF)
     return shadow(2.dp, shape, clip=false)
         .border(1.dp, Brush.verticalGradient(listOf(rim, Color(0x10FFFFFF))), shape)
+}
+
+/** Unified PICO OS 6 eye-gaze / ray hover highlight ring for clickable list items and chips. */
+@Composable
+internal fun Modifier.gazeHoverHighlight(shape: Shape = RoundedCornerShape(14.dp)): Modifier {
+    val hoverSource = remember { MutableInteractionSource() }
+    val hovered by hoverSource.collectIsHoveredAsState()
+    return hoverable(hoverSource)
+        .spatialHoverEffect()
+        .then(
+            if (hovered) Modifier
+                .background(Color.White.copy(alpha = 0.14f), shape)
+                .border(1.8.dp, Color.White.copy(alpha = 0.75f), shape)
+            else Modifier
+        )
 }

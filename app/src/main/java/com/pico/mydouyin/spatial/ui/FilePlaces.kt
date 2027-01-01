@@ -81,6 +81,7 @@ internal fun FavoriteBar(places:FilePlaces,open:(FilePlace)->Unit) {
                     .clip(shape)
                     .background(GlassButton)
                     .border(1.dp, GlassInk.copy(alpha = 0.14f), shape)
+                    .gazeHoverHighlight(shape)
                     .clickable { open(place) }
                     .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -104,6 +105,7 @@ internal fun FavoriteBar(places:FilePlaces,open:(FilePlace)->Unit) {
                         .size(22.dp)
                         .clip(CircleShape)
                         .background(GlassInk.copy(alpha = 0.10f))
+                        .gazeHoverHighlight(RoundedCornerShape(999.dp))
                         .clickable { places.toggle(place) },
                     contentAlignment = Alignment.Center,
                 ) {

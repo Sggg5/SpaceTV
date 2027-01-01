@@ -66,12 +66,14 @@ internal fun ColumnScope.LocalFolderBrowser(refresh:Int,onPlay:(MediaCard,List<M
     LazyColumn(Modifier.fillMaxWidth().weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         items(entries.folders,key={"folder:"+it.path}) { item ->
             Row(Modifier.fillMaxWidth().background(GlassButton,RoundedCornerShape(14.dp))
+                .gazeHoverHighlight(RoundedCornerShape(14.dp))
                 .clickable { folder=item.canonicalFile }.padding(12.dp)) {
                 Text("📁  "+item.name,color=GlassInk,maxLines=1)
             }
         }
         itemsIndexed(films,key={_,film->"video:"+film.key}) { index,film ->
             Row(Modifier.fillMaxWidth().background(GlassButton,RoundedCornerShape(14.dp))
+                .gazeHoverHighlight(RoundedCornerShape(14.dp))
                 .clickable { onPlay(cards[index],cards) }.padding(12.dp)) {
                 Text(film.name,color=GlassInk,maxLines=1)
             }

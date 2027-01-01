@@ -145,7 +145,7 @@ internal fun DriveBrowser(address:String,change:(String)->Unit,refresh:Int,add:(
         val files=entries.orEmpty()
         LazyVerticalGrid(GridCells.Adaptive(205.dp),Modifier.weight(1f),state=savedGrid(places.prefs,path),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             items(files,key={it.path}) { file ->
-                Column(Modifier.fillMaxWidth().background(GlassButton,RoundedCornerShape(18.dp)).clickable {
+                Column(Modifier.fillMaxWidth().background(GlassButton,RoundedCornerShape(18.dp)).gazeHoverHighlight(RoundedCornerShape(18.dp)).clickable {
                     if(file.dir) stack=stack+file.path
                     else {
                         val queue=files.filterNot { it.dir }.map { LibraryPlayback.card(Film(root,it.path,it.name,it.name,"")) }
