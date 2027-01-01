@@ -65,8 +65,8 @@ internal class DanmakuStageOverlay {
 
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = Color.argb(205, 0, 0, 0)
-        strokeWidth = 9f
+        color = Color.argb(255, 0, 0, 0)
+        strokeWidth = 10f
         strokeJoin = Paint.Join.ROUND
         strokeCap = Paint.Cap.ROUND
         textSize = DANMAKU_FONT_PX
@@ -143,7 +143,7 @@ internal class DanmakuStageOverlay {
         val rowCount = settings.rows(1080f, 1080f * fontNorm).coerceAtLeast(4)
         val rowH = (fullHeight * area / rowCount).coerceAtLeast(itemWorldH * 1.16f)
         val travelSec = durationSec.coerceAtLeast(2.0)
-        val alphaF = settings.alpha(255).coerceIn(40, 255) / 255f
+        val alphaF = if (settings.transparency <= 10) 1f else settings.alpha(255).coerceIn(60, 255) / 255f
         val alphaInt = (alphaF * 255f).roundToInt()
 
         // Track which IDs remain alive this frame.
@@ -237,7 +237,7 @@ internal class DanmakuStageOverlay {
 
         val mat = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
             setCullingMode(MaterialCullingMode.NONE)
-            setDepthTest(true)
+            setDepthTest(false)
             setDepthWrite(false)
             setApplyToneMapping(false)
             setBaseColorTexture(tex)
