@@ -328,8 +328,8 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             } else {
-                                // Smooth frosted veil on 3D->2D (when NativeStereoOutput has no GL renderer)
-                                val veilAlpha = kotlin.math.sin(p * kotlin.math.PI.toFloat()).coerceIn(0f, 1f) * 0.52f
+                                // Silky opaque frosted slate veil on 3D->2D (when NativeStereoOutput has no GL renderer)
+                                val veilAlpha = if (p < 0.72f) 0.94f else ((1f - p) / 0.28f).coerceIn(0f, 1f) * 0.94f
                                 Box(Modifier.fillMaxSize().background(Color(0xFF0E1420).copy(alpha = veilAlpha)))
                             }
                             val expand = scanExpandTo3D
@@ -512,9 +512,12 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                             scanExpandTo3D = next
                                             val r = windowRenderer
                                             fun go() {
+                                                // Show the freeze-frame / veil synchronously on THIS frame BEFORE
+                                                // unbinding the video surface (110ms guarantees compositor commit!).
+                                                scanProgress = 0f
                                                 scanTrigger++
                                                 scope.launch {
-                                                    delay(55L)
+                                                    delay(110L)
                                                     convert = next
                                                 }
                                             }
