@@ -286,6 +286,7 @@ internal fun ProjectionScreen() {
     val captionOverlay=remember { CaptionOverlay() }
     val scanSweep=remember { ScanSweepOverlay() }
     var scanTrigger by remember { mutableIntStateOf(0) }
+    var scanExpandTo3D by remember { mutableStateOf(true) }
     // Flat-like screens burn subtitles into the picture; VR180/360/fisheye keep the spatial caption panel.
     fun burnsCaptions(p:Projection)=p!=Projection.HALF && p!=Projection.FULL && p!=Projection.FISH
     val burnCaptions=burnsCaptions(view.projection)
@@ -839,14 +840,24 @@ internal fun ProjectionScreen() {
                         val allowEnable=enable && !disallowConvert3d
                         if(enable && disallowConvert3d) Store.showToast("8K / VR180 视频不支持转 3D")
                         if(allowEnable!=sides.conversion) {
+                            scanExpandTo3D=allowEnable
                             scanTrigger++
                             handEye.gestureHint=if(allowEnable) "正在转化为空间 3D..." else "正在切回 2D..."
                             handEye.gestureProgress=null
                             handEye.gestureHintSeq++
+                            // Paint the opaque radial cosmic veil FIRST (80ms) before swapping the
+                            // decoder/3D surface so the user sees ZERO black frame!
+                            scope.launch {
+                                delay(80L)
+                                sides.conversion=allowEnable
+                                prefs.edit().putBoolean("convert3d",allowEnable).putString("cinemaPacking",packing.name).apply()
+                                view=view.copy(packing=packing,eyes=EyeCorrection(glow=view.eyes.glow,enhance=view.eyes.enhance,interp=view.eyes.interp,interpMode=view.eyes.interpMode))
+                            }
+                        } else {
+                            sides.conversion=allowEnable
+                            prefs.edit().putBoolean("convert3d",allowEnable).putString("cinemaPacking",packing.name).apply()
+                            view=view.copy(packing=packing,eyes=EyeCorrection(glow=view.eyes.glow,enhance=view.eyes.enhance,interp=view.eyes.interp,interpMode=view.eyes.interpMode))
                         }
-                        sides.conversion=allowEnable
-                        prefs.edit().putBoolean("convert3d",allowEnable).putString("cinemaPacking",packing.name).apply()
-                        view=view.copy(packing=packing,eyes=EyeCorrection(glow=view.eyes.glow,enhance=view.eyes.enhance,interp=view.eyes.interp,interpMode=view.eyes.interpMode))
                     },view,{
                         if(it.projection==Projection.CINEMA && it.eyes.glow!=view.eyes.glow && view.projection==Projection.CINEMA)
                             prefs.edit().putFloat("glow",it.eyes.glow).apply()
@@ -928,16 +939,16 @@ internal fun ProjectionScreen() {
     }
     LaunchedEffect(scanTrigger) {
         if(scanTrigger<=0 || frame==null) return@LaunchedEffect
+        val expand=scanExpandTo3D
         val startMs=android.os.SystemClock.elapsedRealtime()
-        val durationMs=1500f
+        val durationMs=1650f
         try {
             while(true) {
                 val p=((android.os.SystemClock.elapsedRealtime()-startMs)/durationMs).coerceIn(0f,1f)
-                // Smooth ease-in-out curve for Apple Vision Pro–style sweep feel
                 val eased=p*p*(3f-2f*p)
-                runCatching { scanSweep.update(eased) }
+                runCatching { scanSweep.update(eased,expand) }
                 if(p>=1f) break
-                delay(28L)
+                delay(24L)
             }
         } finally {
             runCatching { scanSweep.hide() }

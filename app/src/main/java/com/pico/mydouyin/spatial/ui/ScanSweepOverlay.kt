@@ -61,10 +61,13 @@ internal class ScanSweepOverlay {
         meshKey = key
     }
 
-    /** Renders one sweep frame at [progress] in 0..1 (sweeping left -> right with aurora trail). */
-    fun update(progress: Float) {
+    /** Renders one radial prism ripple frame at [progress] in 0..1.
+     *  [expandTo3D] = true: center -> outward (2D -> 3D).
+     *  [expandTo3D] = false: outward -> center (3D -> 2D).
+     */
+    fun update(progress: Float, expandTo3D: Boolean) {
         val p = progress.coerceIn(0f, 1f)
-        val bmp = renderSweepBitmap(p)
+        val bmp = renderRadialBitmap(p, expandTo3D)
         val tex = TextureResource.create(bmp)
         tex.toGlobal()
         material.setBaseColorTexture(tex)
@@ -72,8 +75,11 @@ internal class ScanSweepOverlay {
         prevTex = activeTex
         activeTex = tex
         bmp.recycle()
-        val envelope = sin(p * PI.toFloat()).coerceIn(0f, 1f)
-        val alpha = (0.95f * envelope.pow(0.45f)).coerceIn(0f, 1f)
+        // Hold full opacity immediately at p=0 (ZERO black flash!), dissolve smoothly only at end.
+        val alpha = when {
+            p < 0.78f -> 1f
+            else -> ((1f - p) / 0.22f).coerceIn(0f, 1f).pow(1.2f)
+        }
         material.setBaseColor(Color4(1f, 1f, 1f, alpha))
         visible = true
     }
@@ -93,113 +99,125 @@ internal class ScanSweepOverlay {
         activeTex = null
     }
 
-    private fun renderSweepBitmap(progress: Float): Bitmap {
+    private fun renderRadialBitmap(progress: Float, expandTo3D: Boolean): Bitmap {
         val w = 768
         val h = 432
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val wf = w.toFloat()
         val hf = h.toFloat()
-        val env = sin(progress * PI.toFloat()).coerceIn(0f, 1f).pow(0.42f)
+        val cx = wf * 0.5f
+        val cy = hf * 0.5f
+        val maxR = hypot(cx, cy) * 1.18f
 
-        // 1. Subtle frosted midnight-aurora veil so hardware 3D init never blinks harsh black
-        val veilAlpha = (env * 0xA8).toInt().coerceIn(0, 255)
-        canvas.drawColor((veilAlpha shl 24) or 0x091326)
+        // Direction: 2D->3D expands from inner core -> outward; 3D->2D implodes from outer -> center
+        val rp = if (expandTo3D) progress else (1f - progress)
+        val ringR = (rp * maxR).coerceAtLeast(18f)
+        val ringBand = maxR * 0.26f
 
-        // 2. Holographic spatial depth grid illuminated behind the sweeping prism edge
-        val sweepX = (-0.22f + progress * 1.44f) * wf
-        val tilt = -0.22f // diagonal dynamic tilt
+        // 1. Opaque deep cosmic indigo gradient base so underlying Surface swap is 100% invisible (ZERO black blink)
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.RadialGradient(
+                cx, cy, maxR,
+                intArrayOf(
+                    if (expandTo3D) 0xFF142447.toInt() else 0xFF1E1338.toInt(),
+                    0xFF0C1730.toInt(),
+                    0xFF070D1F.toInt(),
+                ),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRect(0f, 0f, wf, hf, bgPaint)
+
+        // 2. Concentric holographic depth grid rings & radial spokes
         val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            strokeWidth = 1.6f
             style = Paint.Style.STROKE
+            strokeWidth = 1.6f
         }
-        val gridStep = 44f
-        val maxDist = wf * 0.34f
-        var gx = 0f
-        while (gx <= wf) {
-            val dist = abs(gx - sweepX)
-            if (dist < maxDist) {
-                val glow = (1f - dist / maxDist).pow(1.6f) * env
-                val alpha = (glow * 140f).toInt().coerceIn(0, 255)
-                gridPaint.color = (alpha shl 24) or 0x5CE1FF
-                canvas.drawLine(gx, 0f, gx + hf * tilt, hf, gridPaint)
+        for (i in 1..6) {
+            val gr = maxR * (i / 6f)
+            val d = abs(gr - ringR)
+            if (d < maxR * 0.36f) {
+                val glow = (1f - d / (maxR * 0.36f)).pow(1.5f)
+                val ga = (glow * 145f).toInt().coerceIn(0, 255)
+                gridPaint.color = (ga shl 24) or (if (expandTo3D) 0x5CE1FF else 0xC084FC)
+                canvas.drawCircle(cx, cy, gr, gridPaint)
             }
-            gx += gridStep
         }
-        var gy = 0f
-        while (gy <= hf) {
-            val rowX = sweepX + gy * tilt
-            val startX = (rowX - maxDist * 0.85f).coerceIn(0f, wf)
-            val endX = (rowX + maxDist * 0.20f).coerceIn(0f, wf)
-            if (endX > startX) {
-                val alpha = (env * 105f).toInt().coerceIn(0, 255)
-                gridPaint.shader = LinearGradient(
-                    startX, gy, endX, gy,
-                    intArrayOf(
-                        0x005CE1FF,
-                        (alpha shl 24) or 0xA78BFA,
-                        (alpha shl 24) or 0x38BDF8,
-                        0x00FFFFFF,
-                    ),
-                    floatArrayOf(0f, 0.45f, 0.85f, 1f),
-                    Shader.TileMode.CLAMP,
+        val spokes = 16
+        for (i in 0 until spokes) {
+            val a = i * 2f * PI.toFloat() / spokes
+            val rIn = (ringR - ringBand * 0.9f).coerceAtLeast(0f)
+            val rOut = (ringR + ringBand * 0.35f).coerceAtMost(maxR)
+            if (rOut > rIn) {
+                val sa = 85
+                gridPaint.color = (sa shl 24) or (if (expandTo3D) 0x7DD3FC else 0xE879F9)
+                canvas.drawLine(
+                    cx + cos(a) * rIn, cy + sin(a) * rIn,
+                    cx + cos(a) * rOut, cy + sin(a) * rOut,
+                    gridPaint,
                 )
-                canvas.drawLine(startX, gy, endX, gy, gridPaint)
             }
-            gy += gridStep
         }
-        gridPaint.shader = null
 
-        // 3. Diagonal iridescent prism beam (cyan -> electric blue -> violet -> magenta -> white core)
-        canvas.save()
-        canvas.translate(sweepX, hf * 0.5f)
-        canvas.rotate(-12.5f)
-        val trailW = wf * 0.34f
-        val headW = wf * 0.06f
+        // 3. Expanding / Imploding iridescent prism shockwave ring
+        val innerEdge = (ringR - ringBand).coerceAtLeast(0f)
+        val outerEdge = (ringR + ringBand * 0.32f).coerceAtLeast(innerEdge + 12f)
+        val stopInner = (innerEdge / outerEdge).coerceIn(0f, 0.85f)
+        val span = (1f - stopInner).coerceAtLeast(0.05f)
         val beamPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                -trailW, 0f, headW, 0f,
+            shader = android.graphics.RadialGradient(
+                cx, cy, outerEdge,
                 intArrayOf(
                     0x000EA5E9,
-                    0x552563EB,
+                    0x442563EB,
                     0x998B5CF6.toInt(),
                     0xCCE879F9.toInt(),
                     0xEE38BDF8.toInt(),
                     0xFFFFFFFF.toInt(),
-                    0x997DD3FC.toInt(),
+                    0x887DD3FC.toInt(),
                     0x00000000,
                 ),
-                floatArrayOf(0f, 0.28f, 0.52f, 0.68f, 0.80f, 0.89f, 0.95f, 1f),
+                floatArrayOf(
+                    stopInner,
+                    stopInner + span * 0.25f,
+                    stopInner + span * 0.48f,
+                    stopInner + span * 0.66f,
+                    stopInner + span * 0.78f,
+                    stopInner + span * 0.87f,
+                    stopInner + span * 0.94f,
+                    1f,
+                ),
                 Shader.TileMode.CLAMP,
             )
         }
-        canvas.drawRect(-trailW, -hf, headW, hf, beamPaint)
+        canvas.drawCircle(cx, cy, outerEdge, beamPaint)
 
-        // 4. Razor-sharp glowing white leading core
+        // 4. Razor-sharp glowing white shockwave ring edge
         val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3.6f
             color = 0xFFFFFFFF.toInt()
-            alpha = (env * 235f).toInt().coerceIn(0, 255)
+            alpha = 235
         }
-        canvas.drawRect(-2.8f, -hf, 2.8f, hf, corePaint)
+        canvas.drawCircle(cx, cy, ringR, corePaint)
 
-        // 5. Shimmering sparkle flares along the prism edge
-        val rng = java.util.Random(42L)
+        // 5. Shimmering sparkle flares riding along the radial ring
+        val rng = java.util.Random(77L)
         val sparkPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        for (i in 0 until 26) {
-            val sy = (rng.nextFloat() * 1.4f - 0.7f) * hf
-            val jitter = sin(progress * 18f + i * 2.1f) * 14f
-            val sx = (rng.nextFloat() - 0.72f) * wf * 0.14f + jitter
-            val radius = (2.5f + rng.nextFloat() * 6.5f) * (0.65f + 0.35f * sin(progress * 14f + i))
-            val sparkAlpha = (env * (120f + rng.nextFloat() * 135f)).toInt().coerceIn(0, 255)
-            val col = when (i % 3) {
-                0 -> 0xFFFFFF
-                1 -> 0x7DD3FC
-                else -> 0xE879F9
-            }
-            sparkPaint.color = (sparkAlpha shl 24) or col
-            canvas.drawCircle(sx, sy, radius, sparkPaint)
+        for (i in 0 until 28) {
+            val baseA = i * 2f * PI.toFloat() / 28f + progress * (if (expandTo3D) 0.8f else -0.8f)
+            val jitterR = (rng.nextFloat() - 0.5f) * ringBand * 0.55f
+            val sr = (ringR + jitterR).coerceAtLeast(4f)
+            val sx = cx + cos(baseA) * sr
+            val sy = cy + sin(baseA) * sr
+            val rad = 2.8f + rng.nextFloat() * 6.5f
+            val col = when (i % 3) { 0 -> 0xFFFFFF; 1 -> 0x7DD3FC; else -> 0xE879F9 }
+            val sAlpha = (140f + rng.nextFloat() * 115f).toInt().coerceIn(0, 255)
+            sparkPaint.color = (sAlpha shl 24) or col
+            canvas.drawCircle(sx, sy, rad, sparkPaint)
         }
-        canvas.restore()
         return bmp
     }
 
