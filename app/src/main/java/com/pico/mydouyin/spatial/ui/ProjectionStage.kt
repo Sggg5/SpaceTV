@@ -594,7 +594,7 @@ internal fun ProjectionScreen() {
 
             content.addEntity(root)
             runCatching {
-                val r=30f
+                val r=120f
                 val cols=32
                 val rows=16
                 val pts=mutableListOf<Vector3>()
@@ -629,7 +629,7 @@ internal fun ProjectionScreen() {
                 root.addChild(blackoutEntity)
             }.onFailure { android.util.Log.w("Projection","Blackout sphere failed",it) }
             runCatching {
-                val r=32f
+                val r=130f
                 val cols=64
                 val rows=32
                 val pts=mutableListOf<Vector3>()
@@ -669,7 +669,8 @@ internal fun ProjectionScreen() {
             }.onFailure { android.util.Log.w("Projection","Starry sphere failed",it) }
             runCatching {
                 val rng=java.util.Random(20270101L)
-                val r=29f
+                val r=115f
+                val starScale=r/29f
                 val starCount=2600
                 val pts=ArrayList<Vector3>(starCount*4)
                 val norms=ArrayList<Vector3>(starCount*4)
@@ -695,7 +696,7 @@ internal fun ProjectionScreen() {
                         sizeRoll>0.92f -> 0.062f
                         sizeRoll>0.70f -> 0.040f
                         else -> 0.026f
-                    }
+                    }*starScale
                     val base=pts.size
                     pts.add(Vector3(cx-bx*half,cy-by*half,cz-bz*half))
                     pts.add(Vector3(cx+tx*half,cy+ty*half,cz+tz*half))
