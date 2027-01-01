@@ -1143,19 +1143,14 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                 }
             } else if(menu=="captions") CaptionOptions() else if(menu=="videoformat") {
                 Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Projection.entries.forEach { mode ->
-                        val selectMode:()->Unit={
+                    listOf(Projection.CINEMA,Projection.HALF,Projection.FULL,Projection.FISH).forEach { mode ->
+                        SourceChoice(mode.label,v.projection==mode) {
                             val packing=when {
                                 mode==Projection.CINEMA -> Packing.MONO
                                 v.projection==Projection.CINEMA && mode==Projection.HALF -> Packing.SBS
                                 else -> v.packing
                             }
                             set(v.copy(projection=mode,packing=packing,eyes=EyeCorrection(glow=v.eyes.glow,glowStyle=v.eyes.glowStyle,edgeFeather=v.eyes.edgeFeather,enhance=v.eyes.enhance,interp=v.eyes.interp,interpMode=v.eyes.interpMode,aiDepth=v.eyes.aiDepth,fitOutlines=v.eyes.fitOutlines,autoCrop=v.eyes.autoCrop),zoom=100))
-                        }
-                        when(mode) {
-                            Projection.FLAT -> SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_flat,mode.label,v.projection==mode,selectMode)
-                            Projection.CURVED -> SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_curved,mode.label,v.projection==mode,selectMode)
-                            else -> SourceChoice(mode.label,v.projection==mode,selectMode)
                         }
                     }
                     SourceChoice("完成",true) { menu="" }
@@ -1327,11 +1322,6 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                 SourceIconChoice(if(engine.isPlaying) com.pico.mydouyin.spatial.R.drawable.ic_ctrl_pause else com.pico.mydouyin.spatial.R.drawable.ic_ctrl_play,if(engine.isPlaying) "暂停" else "播放",true) { engine.togglePlayPause() }
                 Spacer(Modifier.width(1.dp).height(24.dp).align(Alignment.CenterVertically).background(GlassInk.copy(alpha=.18f)))
                 SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_subtitles,"字幕",menu=="captions") { menu=if(menu=="captions") "" else "captions" }
-                if(Store.currentSession?.danmaku?.supported==true) {
-                    SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_danmaku,if(engine.danmakuEnabled) "关闭弹幕" else "开启弹幕",engine.danmakuEnabled) {
-                        engine.toggleDanmaku()
-                    }
-                }
                 if(Store.playQueue.size>1) {
                     SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_playlist,"播放列表",menu=="playlist") { menu=if(menu=="playlist") "" else "playlist" }
                 }
