@@ -16,6 +16,7 @@ internal class NativeStereoOutput(
     private val playing:()->Boolean,
     private val ready:(Surface)->Unit,
     private val fallback:()->Unit,
+    private val onFirstFrame:(()->Unit)?=null,
 ) {
     private companion object {
         val lifecycle=Executors.newSingleThreadExecutor { Thread(it,"Pico3D-lifecycle") }
@@ -24,14 +25,19 @@ internal class NativeStereoOutput(
     private val watch=PairWatchdog()
     @Volatile private var disposed=false
     private var failed=false
+    private var firstFrameReported=false
     private var converter:PicoConverter?=null
     private val timeout=Runnable { fail("initialization timed out") }
     private val check=object:Runnable {
         override fun run() {
             if(disposed || failed) return
             val id=converter?.completedFrame ?: return
+            if(!firstFrameReported && id>0) {
+                firstFrameReported=true
+                onFirstFrame?.invoke()
+            }
             if(watch.stalled(SystemClock.elapsedRealtime(),playing(),id)) fail("no completed stereo pairs")
-            else main.postDelayed(this,500)
+            else main.postDelayed(this,if(firstFrameReported) 500 else 16)
         }
     }
     private fun fail(reason:String) {
@@ -53,7 +59,7 @@ internal class NativeStereoOutput(
                     main.removeCallbacks(timeout)
                     if(!disposed && !failed) {
                         ready(input)
-                        main.postDelayed(check,500)
+                        main.postDelayed(check,16)
                     }
                 }
             } catch(e:Throwable) {

@@ -314,24 +314,10 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                         if (engine.danmakuEnabled) {
                             DanmakuOverlay(Modifier.fillMaxSize())
                         }
-                        // 2b. Real freeze-frame + silky organic white water-wave line (2D->3D left->right, 3D->2D right->left)
+                        // 2b. Delicate translucent white water-wave line directly over the uninterrupted
+                        // double-buffered real video plane (2D->3D left->right, 3D->2D right->left, ZERO black!).
                         if (scanProgress >= 0f) {
                             val p = scanProgress.coerceIn(0f, 1f)
-                            val snap = freezeBitmap
-                            if (snap != null && !snap.isRecycled) {
-                                val snapAlpha = if (p < 0.78f) 1f else ((1f - p) / 0.22f).coerceIn(0f, 1f)
-                                androidx.compose.foundation.Image(
-                                    bitmap = snap.asImageBitmap(),
-                                    contentDescription = null,
-                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                    alpha = snapAlpha,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            } else {
-                                // Soft luminous frosted-slate glass shimmer on 3D->2D (never pitch-black #0E1420!)
-                                val veilAlpha = if (p < 0.72f) 0.55f else ((1f - p) / 0.28f).coerceIn(0f, 1f) * 0.55f
-                                Box(Modifier.fillMaxSize().background(Color(0xFF475569).copy(alpha = veilAlpha)))
-                            }
                             val expand = scanExpandTo3D
                             val lp = if (expand) p else (1f - p)
                             val env = kotlin.math.sin(p * kotlin.math.PI.toFloat()).coerceIn(0f, 1f).let { kotlin.math.sqrt(it) }
@@ -510,27 +496,9 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                         } else {
                                             val next = !convert
                                             scanExpandTo3D = next
-                                            val r = windowRenderer
-                                            fun go() {
-                                                // Show the freeze-frame / veil synchronously on THIS frame BEFORE
-                                                // unbinding the video surface (110ms guarantees compositor commit!).
-                                                scanProgress = 0f
-                                                scanTrigger++
-                                                scope.launch {
-                                                    // 160ms guarantees cross-process AttachmentPanel compositor
-                                                    // commits the freeze-frame BEFORE unbinding the video surface.
-                                                    delay(160L)
-                                                    convert = next
-                                                }
-                                            }
-                                            if (r != null) {
-                                                r.captureSnapshot { bmp ->
-                                                    freezeBitmap = bmp
-                                                    go()
-                                                }
-                                            } else {
-                                                go()
-                                            }
+                                            scanProgress = 0f
+                                            scanTrigger++
+                                            convert = next
                                         }
                                     },
                                     onProjection = { cinema ->
@@ -610,8 +578,24 @@ private fun SpatialVideoSurface(
         val heightMeter = converter.dpToLength(maxHeight, LengthUnit.Meters)
 
         val videoEntity = remember { Entity() }
+        // Hold the previously-displayed VideoMaterial + SurfaceRenderTexture alive UNTIL the new
+        // material's VERY FIRST decoded frame is ready -> atomic 1-VSync flip, ZERO black flash!
+        val displayedHolder = remember {
+            object {
+                var material: VideoMaterial? = null
+                var release: (() -> Unit)? = null
+                fun clear() {
+                    release?.invoke()
+                    release = null
+                    material = null
+                }
+            }
+        }
         DisposableEffect(Unit) {
-            onDispose { videoEntity.destroy() }
+            onDispose {
+                displayedHolder.clear()
+                videoEntity.destroy()
+            }
         }
         var lastW by remember { mutableFloatStateOf(0f) }
         var lastH by remember { mutableFloatStateOf(0f) }
@@ -647,12 +631,43 @@ private fun SpatialVideoSurface(
             )
             // Let the transparent HUD pass the depth test over the video.
             videoMaterial.setDepthWrite(false)
-            val existingComp = videoEntity.components[VideoComponent::class.java]
-            if (existingComp == null) {
+            videoMaterial.toGlobal()
+
+            var obsolete = false
+            var released = false
+            var native: NativeStereoOutput? = null
+            var renderer: StereoRenderer? = null
+            fun releaseThis() {
+                if (released) return
+                released = true
+                runCatching { videoMaterial.unbindSurfaceRenderTexture() }
+                when {
+                    native != null -> native?.close { srt.close() }
+                    renderer != null -> renderer?.close { srt.close() }
+                    else -> srt.close()
+                }
+            }
+            fun presentThis() {
+                if (obsolete || released || displayedHolder.material === videoMaterial) return
+                val comp = videoEntity.components[VideoComponent::class.java]
+                if (comp == null) {
+                    videoEntity.components.set(VideoComponent(mesh, videoMaterial))
+                } else {
+                    comp.setMesh(mesh)
+                    comp.setMaterial(videoMaterial)
+                }
+                val oldRelease = displayedHolder.release
+                displayedHolder.material = videoMaterial
+                displayedHolder.release = ::releaseThis
+                oldRelease?.invoke()
+                android.util.Log.i("Stereo", "Atomic flip presented route=$route")
+            }
+
+            // If nothing is on screen yet, attach immediately so the video plane exists right away.
+            if (displayedHolder.material == null) {
                 videoEntity.components.set(VideoComponent(mesh, videoMaterial))
-            } else {
-                existingComp.setMesh(mesh)
-                existingComp.setMaterial(videoMaterial)
+                displayedHolder.material = videoMaterial
+                displayedHolder.release = ::releaseThis
             }
 
             val output = runCatching {
@@ -660,36 +675,48 @@ private fun SpatialVideoSurface(
                 videoMaterial.bindSurfaceRenderTexture(srt)
                 srt.acquireSurface()
             }.onFailure { android.util.Log.w("Stereo","Output unavailable",it) }.getOrNull()
-            var native: NativeStereoOutput? = null
-            var renderer: StereoRenderer? = null
+
             when {
                 output == null || !output.isValid -> if (stereo || mapColor) onFailure() else onSurfaceReady(null)
                 nativeSize != null -> {
-                    native=NativeStereoOutput(app,strength,{engine.videoColor},{engine.isPlaying},onSurfaceReady,onFailure)
-                    native.start(output,nativeSize.width,nativeSize.height,engine.stereoFrameRate())
+                    native=NativeStereoOutput(
+                        app,strength,{engine.videoColor},{engine.isPlaying},
+                        ready={ if (!obsolete) onSurfaceReady(it) },
+                        fallback={ if (!obsolete) onFailure() },
+                        onFirstFrame={ presentThis() },
+                    )
+                    native!!.start(output,nativeSize.width,nativeSize.height,engine.stereoFrameRate())
                 }
-                stereo || mapColor -> renderer=StereoRenderer(app.assets,output,onSurfaceReady,onFailure,
-                    packedMode=if(stereo) 0 else 5,videoColor={engine.videoColor}).also {
+                stereo || mapColor -> renderer=StereoRenderer(
+                    app.assets,output,
+                    ready={ if (!obsolete) onSurfaceReady(it) },
+                    fallback={ if (!obsolete) onFailure() },
+                    packedMode=if(stereo) 0 else 5,
+                    videoColor={engine.videoColor},
+                    onPresented={ presentThis() },
+                ).also {
                     it.adjust(EyeCorrection(enhance = enhance, interp = interp, interpMode = interpMode))
                     activeRenderer = it
                     onRendererChanged(it)
                     it.start()
                 }
-                else -> onSurfaceReady(output)
+                else -> {
+                    onSurfaceReady(output)
+                    presentThis()
+                }
             }
 
             lastW = widthMeter
             lastH = heightMeter
 
             onDispose {
+                obsolete = true
                 activeRenderer = null
                 onRendererChanged(null)
-                onSurfaceReady(null)
-                videoMaterial.unbindSurfaceRenderTexture()
-                when {
-                    native != null -> native.close { srt.close() }
-                    renderer != null -> renderer.close { srt.close() }
-                    else -> srt.close()
+                // Only release immediately if this material was NEVER presented; otherwise keep it
+                // live on screen until the replacement's VERY FIRST frame flips in atomically!
+                if (displayedHolder.material !== videoMaterial) {
+                    releaseThis()
                 }
             }
         }
