@@ -52,6 +52,9 @@ internal object ProjectionStage {
         active=true
         var ok=false
         try {
+            // Give PlayerWindowScreen's SpatialVideoSurface a moment to unmount & release its
+            // NativeStereoOutput / EGLContext before the immersive Stage allocates a fresh one.
+            delay(120L)
             val result=nav.openStage(id,style=if(cinema) StageStyle.Mixed else StageStyle.Full)
             android.util.Log.i("Projection","Stage result $result")
             ok=result is OpenStageResult.Allowed
@@ -953,7 +956,7 @@ internal fun ProjectionScreen() {
         runCatching { captionOverlay.show(captionSnap,aspect) }
             .onFailure { android.util.Log.w("Projection","Caption overlay texture failed",it) }
     }
-    DisposableEffect(packedMode,width,height,frame,route,displayMode,frame==null && view.eyes.alphaMode!=0,if(route!=StereoRoute.FLAT) session?.sessionId else null) {
+    DisposableEffect(packedMode,width,height,frame,route,displayMode,frame==null && view.eyes.alphaMode!=0,if(route!=StereoRoute.FLAT) session?.streamUrl else null) {
         val material=VideoMaterial(if(frame!=null || view.eyes.alphaMode!=0) BlendingMode.TRANSPARENT else BlendingMode.OPAQUE,displayMode,MaterialCullingMode.NONE)
         // setMaterial releases its predecessor. Own the material until the renderer is detached.
         material.toGlobal()

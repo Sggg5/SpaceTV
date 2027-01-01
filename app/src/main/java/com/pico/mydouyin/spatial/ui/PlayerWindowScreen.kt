@@ -980,110 +980,89 @@ private fun PlaybackControls(
 
         androidx.compose.foundation.layout.FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            IconButton(
+                onClick = { SpatialAppStore.playPrevInQueue() },
+                size = IconButtonDefaults.Small,
             ) {
-                IconButton(
-                    onClick = {
-                        SpatialAppStore.playPrevInQueue()
-                    },
-                    size = IconButtonDefaults.Small,
-                ) {
-                    Icon(tint = GlassInk, painter = painterResource(R.drawable.ic_prev), contentDescription = "上一条")
+                Icon(tint = GlassInk, painter = painterResource(R.drawable.ic_prev), contentDescription = "上一条")
+            }
+            IconButton(
+                onClick = {
+                    android.util.Log.i("PlayerHUD", "Play/pause clicked")
+                    engine.togglePlayPause()
+                },
+                size = IconButtonDefaults.Regular,
+            ) {
+                Icon(
+                    tint = GlassInk,
+                    painter = painterResource(if (engine.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
+                    contentDescription = if (engine.isPlaying) "暂停" else "播放",
+                )
+            }
+            IconButton(
+                onClick = { SpatialAppStore.playNextInQueue() },
+                size = IconButtonDefaults.Small,
+            ) {
+                Icon(tint = GlassInk, painter = painterResource(R.drawable.ic_next), contentDescription = "下一条")
+            }
+            IconButton(
+                onClick = { engine.toggleMute() },
+                size = IconButtonDefaults.Small,
+            ) {
+                Icon(
+                    tint = GlassInk,
+                    painter = painterResource(if (engine.isMuted) R.drawable.ic_mute else R.drawable.ic_volume),
+                    contentDescription = "静音",
+                )
+            }
+            SourceChoice("${engine.playbackSpeed}x") { engine.cycleSpeed() }
+
+            if (session?.danmaku?.supported == true) {
+                SourceIconChoice(R.drawable.ic_ctrl_danmaku, if (engine.danmakuEnabled) "关闭弹幕" else "开启弹幕", engine.danmakuEnabled) {
+                    engine.toggleDanmaku()
                 }
-                IconButton(
-                    onClick = {
-                        android.util.Log.i("PlayerHUD", "Play/pause clicked")
-                        engine.togglePlayPause()
-                    },
-                    size = IconButtonDefaults.Regular,
-                ) {
-                    Icon(
-                        tint = GlassInk,
-                        painter = painterResource(if (engine.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
-                        contentDescription = if (engine.isPlaying) "暂停" else "播放",
-                    )
-                }
-                IconButton(
-                    onClick = {
-                        SpatialAppStore.playNextInQueue()
-                    },
-                    size = IconButtonDefaults.Small,
-                ) {
-                    Icon(tint = GlassInk, painter = painterResource(R.drawable.ic_next), contentDescription = "下一条")
-                }
-                Spacer(modifier = Modifier.width(4.dp))
-                IconButton(
-                    onClick = {
-                        engine.toggleMute()
-                    },
-                    size = IconButtonDefaults.Small,
-                ) {
-                    Icon(
-                        tint = GlassInk,
-                        painter = painterResource(if (engine.isMuted) R.drawable.ic_mute else R.drawable.ic_volume),
-                        contentDescription = "静音",
-                    )
+                SourceIconChoice(R.drawable.ic_ctrl_settings, "弹幕设置") {
+                    onDanmakuOptions()
                 }
             }
 
-            androidx.compose.foundation.layout.FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                SourceChoice("${engine.playbackSpeed}x") { engine.cycleSpeed() }
+            SourceIconChoice(R.drawable.ic_ctrl_quality, "画质", qualityActive, onQualityOptions)
 
-                if (session?.danmaku?.supported == true) {
-                    Spacer(Modifier.width(1.dp).height(24.dp).align(Alignment.CenterVertically).background(GlassInk.copy(alpha = 0.18f)))
-                    SourceIconChoice(R.drawable.ic_ctrl_danmaku, if (engine.danmakuEnabled) "关闭弹幕" else "开启弹幕", engine.danmakuEnabled) {
-                        engine.toggleDanmaku()
-                    }
-                    SourceIconChoice(R.drawable.ic_ctrl_settings, "弹幕设置") {
-                        onDanmakuOptions()
-                    }
-                }
+            val popNav = LocalSpatialNavigator.current
+            val popCount = MiniPlayerManager.activeCount()
+            SourceIconChoice(R.drawable.ic_ctrl_pip, if (popCount > 0) "多开小窗($popCount)" else "多开小窗", popCount > 0) {
+                MiniPlayerManager.popOutCurrent(popNav)
+            }
 
-                Spacer(Modifier.width(1.dp).height(24.dp).align(Alignment.CenterVertically).background(GlassInk.copy(alpha = 0.18f)))
-                SourceIconChoice(R.drawable.ic_ctrl_quality, "画质", qualityActive, onQualityOptions)
-
-                val popNav = LocalSpatialNavigator.current
-                val popCount = MiniPlayerManager.activeCount()
-                SourceIconChoice(R.drawable.ic_ctrl_pip, if (popCount > 0) "多开小窗($popCount)" else "多开小窗", popCount > 0) {
-                    MiniPlayerManager.popOutCurrent(popNav)
-                }
-
-                SourceIconChoice(R.drawable.ic_ctrl_format, if (sourceLayout.paired) sourceLayout.label else "片源格式", sourceLayout.paired, onFormat)
-                if (canConvert3d) {
-                    SourceChoice(
-                        when (route) {
-                            StereoRoute.PICO -> "PICO 3D"
-                            StereoRoute.AI -> "AI 3D"
-                            StereoRoute.FLAT -> "3D"
-                        },
-                        stereo,
-                        onStereo,
-                    )
-                }
-
-                Spacer(Modifier.width(1.dp).height(24.dp).align(Alignment.CenterVertically).background(GlassInk.copy(alpha = 0.18f)))
-                SourceIconChoice(
-                    R.drawable.ic_comments,
-                    if (SpatialAppStore.drawerAttached || SpatialAppStore.isDrawerWindowOpen) "收起副窗" else "评论/选集",
-                    SpatialAppStore.drawerAttached || SpatialAppStore.isDrawerWindowOpen,
-                    onToggleDrawer,
+            SourceIconChoice(R.drawable.ic_ctrl_format, if (sourceLayout.paired) sourceLayout.label else "片源格式", sourceLayout.paired, onFormat)
+            if (canConvert3d) {
+                SourceChoice(
+                    when (route) {
+                        StereoRoute.PICO -> "PICO 3D"
+                        StereoRoute.AI -> "AI 3D"
+                        StereoRoute.FLAT -> "3D"
+                    },
+                    stereo,
+                    onStereo,
                 )
+            }
 
-                SourceIconChoice(
-                    R.drawable.ic_ctrl_fullscreen,
-                    "沉浸全屏",
-                    false,
-                ) {
-                    onProjection(true)
-                }
+            SourceIconChoice(
+                R.drawable.ic_comments,
+                if (SpatialAppStore.drawerAttached || SpatialAppStore.isDrawerWindowOpen) "收起副窗" else "评论/选集",
+                SpatialAppStore.drawerAttached || SpatialAppStore.isDrawerWindowOpen,
+                onToggleDrawer,
+            )
+
+            SourceIconChoice(
+                R.drawable.ic_ctrl_fullscreen,
+                "沉浸全屏",
+                false,
+            ) {
+                onProjection(true)
             }
         }
     }
