@@ -26,9 +26,9 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-// Strong staggered 3D floating depths (meters in front of the 5m screen normal) so the
-// front/mid/back layers have unmistakable stereoscopic parallax and never get occluded by the screen.
-private val DANMAKU_DEPTH_LAYERS = floatArrayOf(1.60f, 1.05f, 0.55f)
+// Balanced staggered 3D floating depths (meters in front of the 5m screen normal):
+// unmistakable binocular parallax while keeping danmaku cleanly above/along the top band.
+private val DANMAKU_DEPTH_LAYERS = floatArrayOf(0.95f, 0.58f, 0.25f)
 private const val DANMAKU_MAX_ACTIVE = 28
 private const val DANMAKU_FONT_PX = 128f
 
@@ -217,7 +217,7 @@ internal class DanmakuStageOverlay {
             val rotY = -curveA - angle
             val t = node.entity.components[TransformComponent::class.java]
                 ?: TransformComponent().also { node.entity.components.set(it) }
-            t.position = Vector3(wx, localY * depthScale, wz)
+            t.position = Vector3(wx, localY, wz)
             t.quaternion = Quat(0f, sin(rotY * 0.5f), 0f, cos(rotY * 0.5f))
             t.scaleVector = Vector3(itemWorldW * depthScale, itemWorldH * depthScale, 1f)
             if (!node.entity.enabled) node.entity.enabled = true
