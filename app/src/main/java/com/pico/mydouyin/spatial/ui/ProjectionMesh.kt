@@ -41,7 +41,8 @@ internal data class ViewSpec(
     val fov:Int=180,
     val zoom:Int=100,
     val yaw:Int=0,
-    val radius:Int=20
+    val radius:Int=20,
+    val curveDeg:Int=80,
 )
 
 internal fun projectionHint(name:String):ViewSpec {

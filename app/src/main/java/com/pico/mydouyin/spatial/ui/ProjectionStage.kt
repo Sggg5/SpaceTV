@@ -133,9 +133,11 @@ internal fun ProjectionScreen() {
         val savedAiDepth=prefs.getFloat("aiDepth",1.0f).coerceIn(.25f,2.5f)
         val savedFitOutlines=prefs.getBoolean("fitOutlines",true)
         val savedAutoCrop=prefs.getBoolean("autoCrop",false)
+        val savedCurveDeg=prefs.getInt("cinemaCurveDeg",80).coerceIn(0,160)
         val savedPacking=if(view.projection==Projection.CINEMA) runCatching { Packing.valueOf(prefs.getString("cinemaPacking","").orEmpty()) }.getOrNull() else null
         view=view.copy(
             packing=if(!manualPacking && savedPacking!=null) savedPacking else view.packing,
+            curveDeg=savedCurveDeg,
             eyes=view.eyes.copy(glow=savedGlow,glowStyle=savedGlowStyle,enhance=savedEnhance,interp=savedInterpMode!=0,interpMode=savedInterpMode,aiDepth=savedAiDepth,fitOutlines=savedFitOutlines,autoCrop=savedAutoCrop)
         )
     }
@@ -600,6 +602,8 @@ internal fun ProjectionScreen() {
                             prefs.edit().putBoolean("fitOutlines",it.eyes.fitOutlines).apply()
                         if(it.eyes.autoCrop!=view.eyes.autoCrop)
                             prefs.edit().putBoolean("autoCrop",it.eyes.autoCrop).apply()
+                        if(it.curveDeg!=view.curveDeg)
+                            prefs.edit().putInt("cinemaCurveDeg",it.curveDeg).apply()
                         if(it.eyes.enhance!=view.eyes.enhance)
                             prefs.edit().putInt("enhance",it.eyes.enhance).apply()
                         if(it.eyes.interp!=view.eyes.interp || it.eyes.interpMode!=view.eyes.interpMode) {
@@ -965,6 +969,12 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                         Text("风格",color=GlassInk)
                         listOf("扩散" to 0,"极光" to 1,"聚焦" to 2,"霓虹" to 3,"拾色" to 4).forEach { (label,style) ->
                             SourceChoice(label,v.eyes.glowStyle==style) { set(v.copy(eyes=v.eyes.copy(glowStyle=style))) }
+                        }
+                    }
+                    Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Text("曲面",color=GlassInk)
+                        listOf("平面" to 0,"柔和 45°" to 45,"影院 80°" to 80,"巨幕 115°" to 115,"环绕 144°" to 144).forEach { (label,deg) ->
+                            SourceChoice(label,v.curveDeg==deg) { set(v.copy(curveDeg=deg)) }
                         }
                     }
                 }

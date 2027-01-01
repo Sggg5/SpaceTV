@@ -67,17 +67,46 @@ internal fun cinemaModel(v:ViewSpec,f:CinemaFrame):MeshModel {
         val b=a+cols+1
         indices.addAll(listOf(a,b,a+1,a+1,b,b+1))
     }
-    // 2) Crisp flat movie screen quad in front of the dome.
-    val base=points.size
-    for(j in 0..1) for(i in 0..1) {
-        val x=if(i==0) -f.x else f.x
-        val y=if(j==0) -f.y else f.y
-        points.add(Vector3(x*half*c+distance*s,y*half,x*half*s-distance*c))
-        normals.add(Vector3(-s,0f,c))
-        val u=(.5f+i*(f.width-1))/f.width
-        val t=(.5f+j*(f.height-1))/f.totalHeight
-        textures.add(Vector2(u,t))
+    // 2) Equal-arc-length cylinder screen (adapted from Desktop2Stereo curve formula).
+    //    Center stays at z = -distance while left/right edges wrap smoothly toward the viewer.
+    val halfWidth = f.x * half
+    val halfAngle = (v.curveDeg.coerceIn(0, 160) * 0.5f) * PI.toFloat() / 180f
+    val segments = if (halfAngle > 0.001f) 64 else 1
+    val base = points.size
+    for (j in 0..1) {
+        val localY = (if (j == 0) -f.y else f.y) * half
+        val t = (.5f + j * (f.height - 1)) / f.totalHeight
+        for (i in 0..segments) {
+            val fracU = i.toFloat() / segments
+            val localX: Float
+            val localZ: Float
+            val nx: Float
+            val nz: Float
+            if (halfAngle > 0.001f) {
+                val radius = halfWidth / halfAngle
+                val a = (fracU * 2f - 1f) * halfAngle
+                localX = radius * sin(a)
+                localZ = radius * (1f - cos(a))
+                nx = -sin(a)
+                nz = cos(a)
+            } else {
+                localX = (fracU * 2f - 1f) * halfWidth
+                localZ = 0f
+                nx = 0f
+                nz = 1f
+            }
+            val wz = localZ - distance
+            points.add(Vector3(localX * c - wz * s, localY, localX * s + wz * c))
+            normals.add(Vector3(nx * c - nz * s, 0f, nx * s + nz * c))
+            val u = (.5f + fracU * (f.width - 1)) / f.width
+            textures.add(Vector2(u, t))
+        }
     }
-    indices.addAll(listOf(base,base+1,base+2,base+2,base+1,base+3))
+    val stride = segments + 1
+    for (i in 0 until segments) {
+        val a = base + i
+        val b = a + stride
+        indices.addAll(listOf(a, a + 1, b, b, a + 1, b + 1))
+    }
     return MeshModel(positions=points,triangleIndices=indices,normals=normals,uv0=textures)
 }
