@@ -342,7 +342,8 @@ internal fun HandEyeController(
                         val mid = Vector3((lp.x + rp.x) * 0.5f, (lp.y + rp.y) * 0.5f, (lp.z + rp.z) * 0.5f)
                         val spread = dist3(lp, rp)
                         val curRollDeg = angleDeg(rp.y - lp.y, rp.x - lp.x)
-                        val curYawDeg = angleDeg(-(rp.z - lp.z), rp.x - lp.x)
+                        // In cinemaQuaternion, +yaw moves screen center right (+X) and brings right edge closer (+Z).
+                        val curYawDeg = angleDeg(rp.z - lp.z, rp.x - lp.x)
                         if (!dualActive) {
                             if (dualCandidateStartMs == 0L) dualCandidateStartMs = now
                             else if (now - dualCandidateStartMs >= 100L) {
