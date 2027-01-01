@@ -33,7 +33,7 @@ internal fun cinemaModel(v:ViewSpec,f:CinemaFrame):MeshModel {
     val half=cinemaHalfSize(v.zoom)
     // 1) Seamless 360° spherical ambient glow dome behind the movie screen
     //    (replaces the old flat square + 4 box walls so there are zero 180° corners or seams).
-    val domeR=max(distance+2.6f,8.5f)
+    val domeR=max(distance+14f,22f)
     val cols=64
     val rows=32
     val domeStart=points.size
