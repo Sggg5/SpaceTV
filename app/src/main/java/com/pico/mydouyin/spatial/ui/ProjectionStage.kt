@@ -962,7 +962,7 @@ internal fun ProjectionScreen() {
         }
         if(burnCaptions) runCatching { captionOverlay.setMesh(geometry,aspect,frame) }
             .onFailure { android.util.Log.w("Projection","Caption overlay mesh failed",it) }
-        if(frame!=null) runCatching { danmakuOverlay.setMesh(geometry,frame) }
+        if(frame!=null) runCatching { danmakuOverlay.setMesh(geometry,frame,engine.danmakuSettings.area) }
             .onFailure { android.util.Log.w("Projection","Danmaku overlay mesh failed",it) }
         if(frame!=null) runCatching { scanSweep.setMesh(geometry,aspect,frame) }
             .onFailure { android.util.Log.w("Projection","Scan sweep mesh failed",it) }
@@ -992,17 +992,19 @@ internal fun ProjectionScreen() {
         runCatching { captionOverlay.show(captionSnap,aspect) }
             .onFailure { android.util.Log.w("Projection","Caption overlay texture failed",it) }
     }
-    LaunchedEffect(initialized,frame,engine.danmakuEnabled,danmakuSupported,aspect) {
+    LaunchedEffect(initialized,frame,engine.danmakuEnabled,danmakuSupported,aspect,engine.danmakuSettings.area) {
         if(!initialized || frame==null || !engine.danmakuEnabled || !danmakuSupported) {
             danmakuOverlay.hide()
             return@LaunchedEffect
         }
+        runCatching { danmakuOverlay.setMesh(geometry,frame,engine.danmakuSettings.area) }
+            .onFailure { android.util.Log.w("Projection","Danmaku overlay mesh failed",it) }
         val dEngine=engine.danmakuEngine
         var lastRenderNs=0L
         while(true) {
             val frameNs=withFrameNanos { it }
-            // Cap at ~30fps vsync-locked updates (zero beat-frequency stutter vs delay(50)).
-            if(frameNs-lastRenderNs<30_000_000L) continue
+            // Full VSync-locked ~60fps (11ms floor keeps 90Hz headsets smooth without double-uploading).
+            if(frameNs-lastRenderNs<11_000_000L) continue
             lastRenderNs=frameNs
             val items=dEngine.visibleItems
             if(items.isEmpty()) {

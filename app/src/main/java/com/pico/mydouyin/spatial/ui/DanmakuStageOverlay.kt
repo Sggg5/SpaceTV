@@ -62,11 +62,12 @@ internal class DanmakuStageOverlay {
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
 
-    fun setMesh(spec: ViewSpec, frame: CinemaFrame?) {
+    fun setMesh(spec: ViewSpec, frame: CinemaFrame?, areaFraction: Float = 1f) {
         val f = frame ?: return
-        val key = "${spec.curveDeg}|${spec.zoom}|${spec.yaw}|${f.x}|${f.y}"
+        val area = areaFraction.coerceIn(0.25f, 1f)
+        val key = "${spec.curveDeg}|${spec.zoom}|${spec.yaw}|${f.x}|${f.y}|${(area * 100).roundToInt()}"
         if (key == meshKey) return
-        val model = buildDanmakuCurvedQuad(spec, f)
+        val model = buildDanmakuCurvedQuad(spec, f, area)
         val mesh = MeshResource.createWithMeshModel(
             model,
             BoundingBox(center = Vector3(0f, 0f, 0f), halfExtent = Vector3(spec.radius * 2f)),
@@ -94,10 +95,14 @@ internal class DanmakuStageOverlay {
             return
         }
         val ratio = aspect.coerceIn(0.45f, 3.0f)
-        // 960px long side uses ~2.25x fewer pixels/bandwidth than 1440px -> smooth uploads with crisp text.
+        // Render only the active top band (settings.area) at 960px width:
+        // ~4x-9x fewer pixels than full 1440x810 -> silky 60fps+ texture uploads!
         val longSide = 960
-        val targetW = if (ratio >= 1f) longSide else (longSide * ratio).roundToInt().coerceAtLeast(320)
-        val targetH = if (ratio >= 1f) (longSide / ratio).roundToInt().coerceAtLeast(240) else longSide
+        val fullW = if (ratio >= 1f) longSide else (longSide * ratio).roundToInt().coerceAtLeast(320)
+        val fullH = if (ratio >= 1f) (longSide / ratio).roundToInt().coerceAtLeast(240) else longSide
+        val area = settings.area.coerceIn(0.25f, 1f)
+        val targetW = fullW
+        val targetH = (fullH * area).roundToInt().coerceAtLeast(120)
         val bmp = if (reusableBitmap != null && bitmapW == targetW && bitmapH == targetH && !reusableBitmap!!.isRecycled) {
             reusableBitmap!!
         } else {
@@ -111,13 +116,13 @@ internal class DanmakuStageOverlay {
         val canvas = Canvas(bmp)
         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
 
-        val textPx = (targetH * 0.044f * (settings.fontPercent / 100f)).coerceIn(18f, 44f)
+        val textPx = (fullH * 0.044f * (settings.fontPercent / 100f)).coerceIn(18f, 44f)
         strokePaint.textSize = textPx
-        strokePaint.strokeWidth = (textPx * 0.14f).coerceAtLeast(3f)
+        strokePaint.strokeWidth = (textPx * 0.13f).coerceAtLeast(2.4f)
         fillPaint.textSize = textPx
         val alphaInt = settings.alpha(255).coerceIn(40, 255)
-        val maxAreaH = targetH * settings.area.coerceIn(0.25f, 1f)
-        val rowCount = settings.rows(targetH.toFloat(), textPx).coerceAtLeast(4)
+        val maxAreaH = targetH.toFloat()
+        val rowCount = settings.rows(fullH.toFloat(), textPx).coerceAtLeast(4)
         val rowH = (maxAreaH / rowCount).coerceAtLeast(textPx * 1.18f)
         val travelSec = durationSec.coerceAtLeast(2.0)
 
@@ -168,8 +173,9 @@ internal class DanmakuStageOverlay {
     }
 }
 
-private fun buildDanmakuCurvedQuad(v: ViewSpec, f: CinemaFrame): MeshModel {
+private fun buildDanmakuCurvedQuad(v: ViewSpec, f: CinemaFrame, areaFraction: Float = 1f): MeshModel {
     val k = DANMAKU_OVERLAY_PULL
+    val area = areaFraction.coerceIn(0.25f, 1f)
     val angle = v.yaw * PI.toFloat() / 180f
     val c = cos(angle)
     val s = sin(angle)
@@ -179,13 +185,16 @@ private fun buildDanmakuCurvedQuad(v: ViewSpec, f: CinemaFrame): MeshModel {
     val halfAngle = (v.curveDeg.coerceIn(0, 160) * 0.5f) * PI.toFloat() / 180f
     val segments = if (halfAngle > 0.001f) 64 else 1
 
+    val topY = f.y * half
+    val bottomY = topY - (2f * f.y * half * area)
+
     val points = ArrayList<Vector3>(2 * (segments + 1))
     val normals = ArrayList<Vector3>(2 * (segments + 1))
     val textures = ArrayList<Vector2>(2 * (segments + 1))
     val indices = ArrayList<Int>(segments * 6)
 
     for (j in 0..1) {
-        val localY = (if (j == 0) -f.y else f.y) * half
+        val localY = if (j == 0) bottomY else topY
         val t = if (j == 0) 0f else 1f
         for (i in 0..segments) {
             val fracU = i.toFloat() / segments
