@@ -316,6 +316,7 @@ internal class StereoRenderer(
                 val out = android.graphics.Bitmap.createBitmap(scaleW, scaleH, android.graphics.Bitmap.Config.ARGB_8888)
                 android.graphics.Canvas(out).drawBitmap(full, m, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
                 full.recycle()
+                android.util.Log.i("StereoRenderer", "Snapshot captured ${out.width}x${out.height} (packed=$packedMode)")
                 out
             }.getOrNull()
             main.post { callback(result) }

@@ -86,8 +86,8 @@ internal class ScanSweepOverlay {
         // surface initializes, then smoothly dissolve directly onto the live frame!
         val alpha = if (freezeFrame != null) {
             when {
-                p < 0.72f -> 1f
-                else -> ((1f - p) / 0.28f).coerceIn(0f, 1f).pow(1.2f)
+                p < 0.80f -> 1f
+                else -> ((1f - p) / 0.20f).coerceIn(0f, 1f).pow(1.2f)
             }
         } else {
             sin(p * PI.toFloat()).coerceIn(0f, 1f).pow(0.45f)
@@ -133,10 +133,10 @@ internal class ScanSweepOverlay {
         val rp = if (expandTo3D) progress else (1f - progress)
         val env = sin(progress * PI.toFloat()).coerceIn(0f, 1f).pow(0.55f)
 
-        // Two silky organic undulating white liquid-water ripples (matches PICO Photos spatial ripple)
+        // Two delicate, ultra-soft, translucent organic white liquid ripples (BlurMaskFilter)
         val waves = listOf(
-            Triple(rp, 1.0f, hf * 0.085f),
-            Triple((rp - 0.14f).coerceIn(0f, 1f), 0.50f, hf * 0.062f),
+            Triple(rp, 1.0f, hf * 0.044f),
+            Triple((rp - 0.13f).coerceIn(0f, 1f), 0.48f, hf * 0.032f),
         )
         val segs = 128
         for ((wp, strength, band) in waves) {
@@ -145,39 +145,40 @@ internal class ScanSweepOverlay {
             val path = android.graphics.Path()
             for (i in 0..segs) {
                 val a = i * 2f * PI.toFloat() / segs
-                // Gentle organic liquid undulation along the ring edge
                 val wave = (
                     sin(a * 5f + progress * 4.2f) * 0.50f +
                         sin(a * 9f - progress * 3.1f) * 0.30f +
                         cos(a * 13f + progress * 5.0f) * 0.20f
-                    ) * (band * 0.42f)
+                    ) * (band * 0.48f)
                 val r = (baseR + wave).coerceAtLeast(2f)
                 val px = cx + cos(a) * r
                 val py = cy + sin(a) * r
                 if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
             }
             path.close()
-            // Soft outer feathered glow crest
-            val glowAlpha = (env * strength * 90f).toInt().coerceIn(0, 255)
+            // Soft diffused outer halo
+            val glowAlpha = (env * strength * 42f).toInt().coerceIn(0, 255)
             val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                strokeWidth = band * 1.45f
+                strokeWidth = band * 1.15f
+                maskFilter = android.graphics.BlurMaskFilter((band * 0.65f).coerceAtLeast(1f), android.graphics.BlurMaskFilter.Blur.NORMAL)
                 color = (glowAlpha shl 24) or 0xF5F8FF
             }
             canvas.drawPath(path, glowPaint)
-            // Medium silky frosted-white water band
-            val midAlpha = (env * strength * 125f).toInt().coerceIn(0, 255)
+            // Airy translucent white water band
+            val midAlpha = (env * strength * 62f).toInt().coerceIn(0, 255)
             val midPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                strokeWidth = band * 0.72f
+                strokeWidth = band * 0.46f
+                maskFilter = android.graphics.BlurMaskFilter((band * 0.28f).coerceAtLeast(1f), android.graphics.BlurMaskFilter.Blur.NORMAL)
                 color = (midAlpha shl 24) or 0xFFFFFF
             }
             canvas.drawPath(path, midPaint)
-            // Delicate soft-white crest highlight
-            val crestAlpha = (env * strength * 165f).toInt().coerceIn(0, 255)
+            // Whisper-thin crest highlight
+            val crestAlpha = (env * strength * 92f).toInt().coerceIn(0, 255)
             val crestPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                strokeWidth = band * 0.24f
+                strokeWidth = band * 0.14f
                 color = (crestAlpha shl 24) or 0xFFFFFF
             }
             canvas.drawPath(path, crestPaint)

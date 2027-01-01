@@ -324,8 +324,8 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                 val maxR = kotlin.math.hypot(cx, cy) * 1.15f
                                 val nc = drawContext.canvas.nativeCanvas
                                 val waves = listOf(
-                                    Triple(rp, 1.0f, h * 0.085f),
-                                    Triple((rp - 0.14f).coerceIn(0f, 1f), 0.50f, h * 0.062f),
+                                    Triple(rp, 1.0f, h * 0.044f),
+                                    Triple((rp - 0.13f).coerceIn(0f, 1f), 0.48f, h * 0.032f),
                                 )
                                 val segs = 128
                                 for ((wp, strength, band) in waves) {
@@ -338,7 +338,7 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                             kotlin.math.sin(a * 5f + p * 4.2f) * 0.50f +
                                                 kotlin.math.sin(a * 9f - p * 3.1f) * 0.30f +
                                                 kotlin.math.cos(a * 13f + p * 5.0f) * 0.20f
-                                            ) * (band * 0.42f)
+                                            ) * (band * 0.48f)
                                         val r = (baseR + wave).coerceAtLeast(2f)
                                         val px = cx + kotlin.math.cos(a) * r
                                         val py = cy + kotlin.math.sin(a) * r
@@ -348,14 +348,17 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                     val pnt = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                                         style = android.graphics.Paint.Style.STROKE
                                     }
-                                    pnt.strokeWidth = band * 1.45f
-                                    pnt.color = ((env * strength * 90f).toInt().coerceIn(0, 255) shl 24) or 0xF5F8FF
+                                    pnt.strokeWidth = band * 1.15f
+                                    pnt.maskFilter = android.graphics.BlurMaskFilter((band * 0.65f).coerceAtLeast(1f), android.graphics.BlurMaskFilter.Blur.NORMAL)
+                                    pnt.color = ((env * strength * 42f).toInt().coerceIn(0, 255) shl 24) or 0xF5F8FF
                                     nc.drawPath(path, pnt)
-                                    pnt.strokeWidth = band * 0.72f
-                                    pnt.color = ((env * strength * 125f).toInt().coerceIn(0, 255) shl 24) or 0xFFFFFF
+                                    pnt.strokeWidth = band * 0.46f
+                                    pnt.maskFilter = android.graphics.BlurMaskFilter((band * 0.28f).coerceAtLeast(1f), android.graphics.BlurMaskFilter.Blur.NORMAL)
+                                    pnt.color = ((env * strength * 62f).toInt().coerceIn(0, 255) shl 24) or 0xFFFFFF
                                     nc.drawPath(path, pnt)
-                                    pnt.strokeWidth = band * 0.24f
-                                    pnt.color = ((env * strength * 165f).toInt().coerceIn(0, 255) shl 24) or 0xFFFFFF
+                                    pnt.maskFilter = null
+                                    pnt.strokeWidth = band * 0.14f
+                                    pnt.color = ((env * strength * 92f).toInt().coerceIn(0, 255) shl 24) or 0xFFFFFF
                                     nc.drawPath(path, pnt)
                                 }
                             }
