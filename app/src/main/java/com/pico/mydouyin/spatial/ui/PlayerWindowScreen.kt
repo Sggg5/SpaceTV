@@ -150,9 +150,7 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
             }
         } finally {
             scanProgress = -1f
-            val old = freezeBitmap
             freezeBitmap = null
-            if (old != null && !old.isRecycled) runCatching { old.recycle() }
         }
     }
     val useShader = mapColor || enhance != 0 || interp
@@ -330,6 +328,10 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                     alpha = snapAlpha,
                                     modifier = Modifier.fillMaxSize(),
                                 )
+                            } else {
+                                // Smooth frosted veil on 3D->2D (when NativeStereoOutput has no GL renderer)
+                                val veilAlpha = kotlin.math.sin(p * kotlin.math.PI.toFloat()).coerceIn(0f, 1f) * 0.52f
+                                Box(Modifier.fillMaxSize().background(Color(0xFF0E1420).copy(alpha = veilAlpha)))
                             }
                             val expand = scanExpandTo3D
                             val lp = if (expand) p else (1f - p)
@@ -519,9 +521,7 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                             }
                                             if (r != null) {
                                                 r.captureSnapshot { bmp ->
-                                                    val old = freezeBitmap
                                                     freezeBitmap = bmp
-                                                    if (old != null && old !== bmp && !old.isRecycled) runCatching { old.recycle() }
                                                     go()
                                                 }
                                             } else {
