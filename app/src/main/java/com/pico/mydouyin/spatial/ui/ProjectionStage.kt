@@ -196,11 +196,18 @@ internal fun ProjectionScreen() {
         prefs.edit().putInt("cinemaDistanceDm",placement.decimeters).putInt("cinemaSize",placement.zoom).apply()
     }
     val displayed=remember { DisplayedOutput() }
-    var lastValidW by remember { mutableIntStateOf(engine.videoWidth.takeIf { it>0 } ?: 1920) }
-    var lastValidH by remember { mutableIntStateOf(engine.videoHeight.takeIf { it>0 } ?: 1080) }
-    if(engine.videoWidth>0 && engine.videoHeight>0) {
-        lastValidW=engine.videoWidth
-        lastValidH=engine.videoHeight
+    var lastValidW by remember { mutableIntStateOf(engine.videoWidth.takeIf { it>=320 } ?: 1920) }
+    var lastValidH by remember { mutableIntStateOf(engine.videoHeight.takeIf { it>=240 } ?: 1080) }
+    LaunchedEffect(engine.videoWidth,engine.videoHeight) {
+        val nw=engine.videoWidth
+        val nh=engine.videoHeight
+        if(nw>=320 && nh>=240 && (nw!=lastValidW || nh!=lastValidH)) {
+            // Debounce HLS adaptive resolution changes so we don't thrash the PICO 3D converter
+            // and MediaCodec surface multiple times per second during video load.
+            delay(450L)
+            lastValidW=nw
+            lastValidH=nh
+        }
     }
     // Keep the previous valid resolution while the next video is buffering (videoWidth/Height
     // temporarily reset to 0) so switching videos never churns through a bogus 3840x2308 surface.
@@ -1003,13 +1010,12 @@ internal fun ProjectionScreen() {
                 else -> release()
             }
         }
-        // Always swap to the new pipeline immediately so switching videos in immersive mode never
-        // keeps two hardware PICO/AI 3D converters alive simultaneously (deadlock on first frame).
         present()
         onDispose {
             obsolete=true
             adjuster=null
-            if(displayed.material!==material) release()
+            if(route!=StereoRoute.FLAT) engine.attachProjection(null)
+            if(displayed.material===material) displayed.clear() else release()
         }
     }
 }
