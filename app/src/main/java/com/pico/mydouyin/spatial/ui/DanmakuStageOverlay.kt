@@ -38,11 +38,13 @@ private class DanmakuNode(
     val texture: TextureResource,
     val aspect: Float, // width / height of tight text bitmap
     val customMesh: MeshResource? = null,
+    val extrudeMaterials: List<UnlitMaterial> = emptyList(),
 ) {
     fun release(parent: Entity) {
         runCatching { entity.enabled = false }
         runCatching { parent.removeChild(entity) }
         runCatching { customMesh?.close() }
+        for (m in extrudeMaterials) runCatching { m.close() }
         runCatching { texture.close() }
         runCatching { material.close() }
     }
@@ -302,6 +304,34 @@ internal class DanmakuStageOverlay {
             components.set(TransformComponent())
             enabled = false
         }
+        // Zero-redraw 3D extruded stereoscopic thickness: reuse the EXACT same curved mesh and
+        // 128px texture on two recessed backing layers tinted darker along -Z so binocular view
+        // sees genuine ~4.4cm floating relief depth with zero extra Canvas/Bitmap overhead!
+        val extrudeSpecs = listOf(
+            -0.022f to Color4(0.32f, 0.42f, 0.56f, 1f),
+            -0.044f to Color4(0.10f, 0.14f, 0.22f, 1f),
+        )
+        val extrudeMats = ArrayList<UnlitMaterial>(extrudeSpecs.size)
+        for ((zOffset, tint) in extrudeSpecs) {
+            val eMat = UnlitMaterial.create(BlendingMode.MASKED).apply {
+                setOpacityThreshold(0.35f)
+                setCullingMode(MaterialCullingMode.NONE)
+                setDepthTest(true)
+                setDepthWrite(true)
+                setApplyToneMapping(false)
+                setBaseColorTexture(tex)
+                setBaseColor(tint)
+                toGlobal()
+            }
+            extrudeMats.add(eMat)
+            val eChild = Entity().apply {
+                components.set(ModelComponent(targetMesh, eMat))
+                components.set(TransformComponent().apply {
+                    position = Vector3(0f, 0f, zOffset)
+                })
+            }
+            child.addChild(eChild)
+        }
         entity.addChild(child)
         return DanmakuNode(
             entity = child,
@@ -309,6 +339,7 @@ internal class DanmakuStageOverlay {
             texture = tex,
             aspect = aspectRatio,
             customMesh = customMesh,
+            extrudeMaterials = extrudeMats,
         )
     }
 
