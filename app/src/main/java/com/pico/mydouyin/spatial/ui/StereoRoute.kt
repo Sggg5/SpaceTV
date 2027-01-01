@@ -9,7 +9,9 @@ internal fun stereoRoute(enabled:Boolean, nativeFailed:Boolean, width:Int, heigh
     nativeFailed -> StereoRoute.AI
     // Keep a decoder surface while waiting for the format of a new clip.
     width<=0 || height<=0 -> StereoRoute.FLAT
-    width>4096 || height>4096 || width.toLong()*height>4096L*2160L -> StereoRoute.AI
+    // PICO's native 2D->3D converter outputs 2x width (e.g. 7680x2160 for 4K) and drops 97% of
+    // frames above 2K on headset, freezing video while audio keeps playing. Route 4K to fast AI 3D.
+    width>2560 || height>1440 || width.toLong()*height>2560L*1440L -> StereoRoute.AI
     else -> StereoRoute.PICO
 }
 

@@ -608,7 +608,16 @@ object SpatialAppStore {
         playbackEngine.stopAndRelease()
     }
 
+    private var lastPlayCardKey = ""
+    private var lastPlayCardAtMs = 0L
+
     fun playCard(card: MediaCard, queue: List<MediaCard> = emptyList()) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val key = "${card.source.id}|${card.id}|${card.episodeIndex}"
+        // Ignore accidental rapid double-taps on the same video card to avoid double decoder churn.
+        if (key == lastPlayCardKey && now - lastPlayCardAtMs < 600L) return
+        lastPlayCardKey = key
+        lastPlayCardAtMs = now
         val resolvedQueue = if (queue.isNotEmpty()) queue else listOf(card)
         playQueue = resolvedQueue
         queueIndex = resolvedQueue.indexOfFirst { it.source == card.source && it.id == card.id }.coerceAtLeast(0)
