@@ -131,6 +131,23 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
     var interpMode by remember { mutableStateOf(0) }
     val interp = false
     var editingQuality by remember { mutableStateOf(false) }
+    var scanTrigger by remember { mutableStateOf(0) }
+    var scanProgress by remember { mutableFloatStateOf(-1f) }
+    LaunchedEffect(scanTrigger) {
+        if (scanTrigger <= 0) return@LaunchedEffect
+        val startMs = android.os.SystemClock.elapsedRealtime()
+        val durationMs = 1500f
+        try {
+            while (true) {
+                val p = ((android.os.SystemClock.elapsedRealtime() - startMs) / durationMs).coerceIn(0f, 1f)
+                scanProgress = p * p * (3f - 2f * p)
+                if (p >= 1f) break
+                delay(16L)
+            }
+        } finally {
+            scanProgress = -1f
+        }
+    }
     val useShader = mapColor || enhance != 0 || interp
     val recognized=probe.projection
     LaunchedEffect(probe,recognized,autoImmersive,engine.isPlaying,editingFormat) {
@@ -292,6 +309,92 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                         if (engine.danmakuEnabled) {
                             DanmakuOverlay(Modifier.fillMaxSize())
                         }
+                        // 2b. Seamless 2D <-> 3D diagonal prism + holographic depth-grid scan overlay
+                        if (scanProgress >= 0f) {
+                            val p = scanProgress.coerceIn(0f, 1f)
+                            val env = kotlin.math.sin(p * kotlin.math.PI.toFloat()).coerceIn(0f, 1f)
+                            val envS = kotlin.math.sqrt(env)
+                            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                                val w = size.width
+                                val h = size.height
+                                drawRect(Color(0xFF091326).copy(alpha = (0.64f * envS).coerceIn(0f, 0.68f)))
+                                val sweepX = (-0.22f + p * 1.44f) * w
+                                val tilt = -0.22f
+                                val step = 48f
+                                val maxDist = w * 0.32f
+                                var gx = 0f
+                                while (gx <= w) {
+                                    val d = kotlin.math.abs(gx - sweepX)
+                                    if (d < maxDist) {
+                                        val gAlpha = ((1f - d / maxDist) * envS * 0.45f).coerceIn(0f, 0.45f)
+                                        drawLine(
+                                            color = Color(0xFF5CE1FF).copy(alpha = gAlpha),
+                                            start = androidx.compose.ui.geometry.Offset(gx, 0f),
+                                            end = androidx.compose.ui.geometry.Offset(gx + h * tilt, h),
+                                            strokeWidth = 1.6f,
+                                        )
+                                    }
+                                    gx += step
+                                }
+                                var gy = 0f
+                                while (gy <= h) {
+                                    val rowX = sweepX + gy * tilt
+                                    val sX = (rowX - maxDist * 0.85f).coerceIn(0f, w)
+                                    val eX = (rowX + maxDist * 0.20f).coerceIn(0f, w)
+                                    if (eX > sX) {
+                                        drawLine(
+                                            color = Color(0xFFA78BFA).copy(alpha = (envS * 0.34f).coerceIn(0f, 0.34f)),
+                                            start = androidx.compose.ui.geometry.Offset(sX, gy),
+                                            end = androidx.compose.ui.geometry.Offset(eX, gy),
+                                            strokeWidth = 1.5f,
+                                        )
+                                    }
+                                    gy += step
+                                }
+                                val trailW = w * 0.32f
+                                val headW = w * 0.055f
+                                val nativeCanvas = drawContext.canvas.nativeCanvas
+                                nativeCanvas.save()
+                                nativeCanvas.translate(sweepX, h * 0.5f)
+                                nativeCanvas.rotate(-12.5f)
+                                val beamPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                    shader = android.graphics.LinearGradient(
+                                        -trailW, 0f, headW, 0f,
+                                        intArrayOf(
+                                            0x000EA5E9,
+                                            0x552563EB,
+                                            0x998B5CF6.toInt(),
+                                            0xCCE879F9.toInt(),
+                                            0xEE38BDF8.toInt(),
+                                            0xFFFFFFFF.toInt(),
+                                            0x997DD3FC.toInt(),
+                                            0x00000000,
+                                        ),
+                                        floatArrayOf(0f, 0.28f, 0.52f, 0.68f, 0.80f, 0.89f, 0.95f, 1f),
+                                        android.graphics.Shader.TileMode.CLAMP,
+                                    )
+                                }
+                                nativeCanvas.drawRect(-trailW, -h, headW, h, beamPaint)
+                                val corePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                    color = 0xFFFFFFFF.toInt()
+                                    alpha = (envS * 235f).toInt().coerceIn(0, 255)
+                                }
+                                nativeCanvas.drawRect(-2.6f, -h, 2.6f, h, corePaint)
+                                val rng = java.util.Random(42L)
+                                val sparkPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                                for (i in 0 until 24) {
+                                    val sy = (rng.nextFloat() * 1.4f - 0.7f) * h
+                                    val jitter = kotlin.math.sin(p * 18f + i * 2.1f) * 14f
+                                    val sx = (rng.nextFloat() - 0.72f) * w * 0.14f + jitter
+                                    val rad = 2.5f + rng.nextFloat() * 6.5f
+                                    val sAlpha = (envS * (120f + rng.nextFloat() * 135f)).toInt().coerceIn(0, 255)
+                                    val col = when (i % 3) { 0 -> 0xFFFFFF; 1 -> 0x7DD3FC; else -> 0xE879F9 }
+                                    sparkPaint.color = (sAlpha shl 24) or col
+                                    nativeCanvas.drawCircle(sx, sy, rad, sparkPaint)
+                                }
+                                nativeCanvas.restore()
+                            }
+                        }
                 
                         // 3. Buffering / Error / Empty state overlay
                         val errorMsg = SpatialAppStore.playError ?: engine.errorMessage
@@ -423,6 +526,7 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                             convert = false
                                             SpatialAppStore.showToast("8K / VR180 视频不支持转 3D")
                                         } else {
+                                            scanTrigger++
                                             convert = !convert
                                         }
                                     },
