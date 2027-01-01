@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.pico.mydouyin.spatial.state.SpatialAppStore as Store
 import com.pico.spatial.core.ecs.*
 import com.pico.spatial.core.ecs.anchor.AnchorTarget
@@ -814,30 +815,35 @@ internal fun ProjectionScreen() {
             }
             AttachmentPanel("danmaku",IntSize(2,2),AttachmentPanelComponent.Alignment.CENTER) {
             }
-            AttachmentPanel("hint",IntSize(640,140),AttachmentPanelComponent.Alignment.CENTER) {
+            AttachmentPanel("hint",IntSize(820,176),AttachmentPanelComponent.Alignment.CENTER) {
                 val hint=handEye.gestureHint
                 val progress=handEye.gestureProgress
                 if(hint.isNotEmpty()) {
                     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                         Column(
                             Modifier
-                                .background(Color(0xCC111622),RoundedCornerShape(20.dp))
-                                .padding(horizontal=22.dp,vertical=10.dp),
+                                .background(Color(0xFF141822),RoundedCornerShape(24.dp))
+                                .padding(horizontal=30.dp,vertical=16.dp),
                             horizontalAlignment=Alignment.CenterHorizontally,
-                            verticalArrangement=Arrangement.spacedBy(8.dp),
+                            verticalArrangement=Arrangement.spacedBy(12.dp),
                         ) {
-                            Text(hint,color=Color.White)
+                            Text(
+                                text=hint,
+                                color=Color.White,
+                                fontSize=28.sp,
+                                fontWeight=androidx.compose.ui.text.font.FontWeight.Medium,
+                            )
                             if(progress!=null) {
                                 Box(
                                     Modifier
-                                        .width(260.dp)
-                                        .height(6.dp)
-                                        .background(Color(0x44FFFFFF),RoundedCornerShape(999.dp)),
+                                        .width(360.dp)
+                                        .height(10.dp)
+                                        .background(Color(0xFF3A4154),RoundedCornerShape(999.dp)),
                                 ) {
                                     Box(
                                         Modifier
                                             .fillMaxWidth(progress.coerceIn(0.01f,1f))
-                                            .height(6.dp)
+                                            .height(10.dp)
                                             .background(Color.White,RoundedCornerShape(999.dp)),
                                     )
                                 }

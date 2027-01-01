@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.pico.mydouyin.spatial.state.SpatialAppStore as Store
 import com.pico.spatial.core.math.Quat
@@ -154,15 +155,20 @@ private fun isOpenPalm(hand: HandPose): Boolean {
 
 private fun isFist(hand: HandPose): Boolean {
     val wrist = runCatching { hand[HandJoint.Index.WRIST].position }.getOrNull() ?: return false
-    fun curled(tip: HandJoint.Index, mid: HandJoint.Index): Boolean {
+    fun curled(tip: HandJoint.Index, mid: HandJoint.Index, prox: HandJoint.Index): Boolean {
         val tipPos = runCatching { hand[tip].position }.getOrNull() ?: return false
         val midPos = runCatching { hand[mid].position }.getOrNull() ?: return false
-        return dist3(wrist, tipPos) < dist3(wrist, midPos) * 1.12f
+        val proxPos = runCatching { hand[prox].position }.getOrNull() ?: return false
+        val dTip = dist3(wrist, tipPos)
+        val dMid = dist3(wrist, midPos)
+        val dProx = dist3(wrist, proxPos)
+        // Strict closed fist: fingertip tucked closer to wrist than middle knuckle AND near proximal knuckle.
+        return dTip < dMid * 0.96f && dTip < dProx * 1.30f
     }
-    return curled(HandJoint.Index.INDEX_TIP, HandJoint.Index.INDEX_INTERMEDIATE) &&
-        curled(HandJoint.Index.MIDDLE_TIP, HandJoint.Index.MIDDLE_INTERMEDIATE) &&
-        curled(HandJoint.Index.RING_TIP, HandJoint.Index.RING_INTERMEDIATE) &&
-        curled(HandJoint.Index.LITTLE_TIP, HandJoint.Index.LITTLE_INTERMEDIATE)
+    return curled(HandJoint.Index.INDEX_TIP, HandJoint.Index.INDEX_INTERMEDIATE, HandJoint.Index.INDEX_PROXIMAL) &&
+        curled(HandJoint.Index.MIDDLE_TIP, HandJoint.Index.MIDDLE_INTERMEDIATE, HandJoint.Index.MIDDLE_PROXIMAL) &&
+        curled(HandJoint.Index.RING_TIP, HandJoint.Index.RING_INTERMEDIATE, HandJoint.Index.RING_PROXIMAL) &&
+        curled(HandJoint.Index.LITTLE_TIP, HandJoint.Index.LITTLE_INTERMEDIATE, HandJoint.Index.LITTLE_PROXIMAL)
 }
 
 private enum class FistMode { NONE, ONE_HAND, TWO_HAND }
@@ -335,11 +341,11 @@ internal fun HandEyeController(
                         leftFist != null || rightFist != null -> FistMode.ONE_HAND
                         else -> FistMode.NONE
                     }
-                    if (detectedMode != FistMode.NONE) {
+                    if (detectedMode != FistMode.NONE && (fistMode != FistMode.NONE || activePinch == null)) {
                         fistReleaseStartMs = 0L
                         if (fistMode == FistMode.NONE) {
                             if (fistCandidateStartMs == 0L) fistCandidateStartMs = now
-                            else if (now - fistCandidateStartMs >= 130L) {
+                            else if (now - fistCandidateStartMs >= 320L) {
                                 fistMode = detectedMode
                                 fistStartPlacement = curPlacement
                                 fistLivePlacement = curPlacement
@@ -572,8 +578,10 @@ internal fun HandEyeMenu(state: HandEyeState, onDone: () -> Unit) {
             SourceChoice("完成", true, onDone)
         }
         Text(
-            text = "隐藏控制栏时：轻捏播放/暂停 · 捏住左右拖快进/快退 · 捏住上下拖调音量 · 张开手掌开关控制栏 · 眼动看底部自动唤醒（控制栏显示时支持系统原生眼动+捏合点击）",
+            text = "隐藏控制栏时：轻捏播放/暂停 · 捏住横/竖拖调进度/音量 · 张开手掌开关控制栏（放下后可再次切换）\n握拳调节：单手握拳拖动调方向/远近 · 双手握拳拉开调大小/远近 · 眼动看底部自动唤醒",
             color = GlassSecondary,
+            fontSize = 18.sp,
+            lineHeight = 26.sp,
         )
     }
 }
