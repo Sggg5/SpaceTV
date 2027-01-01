@@ -958,45 +958,45 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                         }
                     }
                 }
-                if(v.projection==Projection.CINEMA) {
-                    Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
-                        Text("光晕",color=GlassInk)
-                        listOf("柔和" to .52f,"标准" to .85f,"浓郁" to 1.15f,"沉浸" to 1.45f).forEach { (label,level) ->
-                            SourceChoice(label,v.eyes.glow==level) { set(v.copy(eyes=v.eyes.copy(glow=level))) }
-                        }
-                        SourceChoice(if(v.eyes.autoCrop) "裁黑边 · 开" else "裁黑边",v.eyes.autoCrop) {
-                            set(v.copy(eyes=v.eyes.copy(autoCrop=!v.eyes.autoCrop)))
-                        }
+            } else if(menu=="ambient" && v.projection==Projection.CINEMA) {
+                Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text("光晕",color=GlassInk)
+                    listOf("柔和" to .52f,"标准" to .85f,"浓郁" to 1.15f,"沉浸" to 1.45f).forEach { (label,level) ->
+                        SourceChoice(label,v.eyes.glow==level) { set(v.copy(eyes=v.eyes.copy(glow=level))) }
                     }
-                    Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
-                        Text("风格",color=GlassInk)
-                        listOf("扩散" to 0,"极光" to 1,"聚焦" to 2,"霓虹" to 3,"拾色" to 4).forEach { (label,style) ->
-                            SourceChoice(label,v.eyes.glowStyle==style) { set(v.copy(eyes=v.eyes.copy(glowStyle=style))) }
-                        }
+                    SourceChoice(if(v.eyes.autoCrop) "裁黑边 · 开" else "裁黑边",v.eyes.autoCrop) {
+                        set(v.copy(eyes=v.eyes.copy(autoCrop=!v.eyes.autoCrop)))
                     }
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                        Text(if(v.curveDeg==0) "曲面 平面" else "曲面 ${v.curveDeg}°",color=GlassInk)
-                        Box(Modifier.weight(1f)) {
-                            FullWidthSeekBar(
-                                value=v.curveDeg.toFloat(),
-                                valueRange=0f..144f,
-                                onValueChange={ set(v.copy(curveDeg=it.toInt().coerceIn(0,144))) },
-                                onValueChangeFinished={},
-                            )
-                        }
-                        SourceChoice("平面",v.curveDeg==0) { set(v.copy(curveDeg=0)) }
+                    SourceChoice("完成",true) { menu="" }
+                }
+                Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text("风格",color=GlassInk)
+                    listOf("扩散" to 0,"极光" to 1,"聚焦" to 2,"霓虹" to 3,"拾色" to 4).forEach { (label,style) ->
+                        SourceChoice(label,v.eyes.glowStyle==style) { set(v.copy(eyes=v.eyes.copy(glowStyle=style))) }
                     }
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                        val pct=(v.eyes.edgeFeather/.22f*100f).toInt().coerceIn(0,100)
-                        Text("边缘羽化 ${pct}%",color=GlassInk)
-                        Box(Modifier.weight(1f)) {
-                            FullWidthSeekBar(
-                                value=v.eyes.edgeFeather,
-                                valueRange=0f..0.22f,
-                                onValueChange={ set(v.copy(eyes=v.eyes.copy(edgeFeather=it))) },
-                                onValueChangeFinished={},
-                            )
-                        }
+                }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text(if(v.curveDeg==0) "曲面 平面" else "曲面 ${v.curveDeg}°",color=GlassInk)
+                    Box(Modifier.weight(1f)) {
+                        FullWidthSeekBar(
+                            value=v.curveDeg.toFloat(),
+                            valueRange=0f..144f,
+                            onValueChange={ set(v.copy(curveDeg=it.toInt().coerceIn(0,144))) },
+                            onValueChangeFinished={},
+                        )
+                    }
+                    SourceChoice("平面",v.curveDeg==0) { set(v.copy(curveDeg=0)) }
+                }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                    val pct=(v.eyes.edgeFeather/.22f*100f).toInt().coerceIn(0,100)
+                    Text("边缘羽化 ${pct}%",color=GlassInk)
+                    Box(Modifier.weight(1f)) {
+                        FullWidthSeekBar(
+                            value=v.eyes.edgeFeather,
+                            valueRange=0f..0.22f,
+                            onValueChange={ set(v.copy(eyes=v.eyes.copy(edgeFeather=it))) },
+                            onValueChangeFinished={},
+                        )
                     }
                 }
             } else if(menu=="handeye") {
@@ -1037,6 +1037,9 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                     menu=if(menu=="format") "" else "format"
                 }
                 if(v.projection==Projection.CINEMA) {
+                    SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_ambient,"氛围",menu=="ambient") {
+                        menu=if(menu=="ambient") "" else "ambient"
+                    }
                     Spacer(Modifier.width(1.dp).height(24.dp).align(Alignment.CenterVertically).background(GlassInk.copy(alpha=.18f)))
                     sides.Buttons()
                 } else {
