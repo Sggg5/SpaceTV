@@ -284,6 +284,7 @@ internal fun HandEyeController(
             var palmArmed = true
             var lastPalmToggleMs = 0L
             var lastSampleMs = 0L
+            var lastQuickTapMs = 0L
 
             var dualActive = false
             var dualCandidateStartMs = 0L
@@ -521,6 +522,7 @@ internal fun HandEyeController(
                     val heldMs = now - tracker.downTimeMs
                     when (tracker.axis) {
                         PinchDragAxis.SEEK_X -> {
+                            lastQuickTapMs = 0L
                             val target = tracker.pendingSeekMs
                             if (target >= 0L) {
                                 engine.seekTo(target)
@@ -532,15 +534,23 @@ internal fun HandEyeController(
                             }
                         }
                         PinchDragAxis.VOL_Y -> {
+                            lastQuickTapMs = 0L
                             state.gestureProgress = null
                             state.showHint(state.gestureHint.ifBlank { "音量已调整" })
                         }
                         PinchDragAxis.NONE -> {
                             state.gestureProgress = null
                             if (heldMs <= 360L) {
-                                val wasPlaying = engine.isPlaying
-                                engine.togglePlayPause()
-                                state.showHint(if (wasPlaying) "手势 · 暂停" else "手势 · 播放")
+                                if (lastQuickTapMs > 0L && (now - lastQuickTapMs) in 110L..480L) {
+                                    lastQuickTapMs = 0L
+                                    val wasPlaying = engine.isPlaying
+                                    engine.togglePlayPause()
+                                    state.showHint(if (wasPlaying) "双击捏合 · 暂停" else "双击捏合 · 播放")
+                                } else {
+                                    lastQuickTapMs = now
+                                }
+                            } else {
+                                lastQuickTapMs = 0L
                             }
                         }
                     }
@@ -574,7 +584,7 @@ internal fun HandEyeMenu(state: HandEyeState, onDone: () -> Unit) {
             SourceChoice("完成", true, onDone)
         }
         Text(
-            text = "隐藏控制栏时：轻捏播放/暂停 · 捏住横/竖拖调进度/音量 · 张开手掌开关控制栏（放下后可再次切换）\n双手同时捏合：拉开调大小 · 前后推拉调远近 · 一起平移调方向 · 眼动看底部自动唤醒",
+            text = "隐藏控制栏时：双击捏合播放/暂停 · 捏住横/竖拖调进度/音量 · 张开手掌开关控制栏（放下后可再次切换）\n双手同时捏合：拉开调大小 · 前后推拉调远近 · 拧转/倾斜旋转 · 眼动看底部自动唤醒",
             color = GlassSecondary,
             fontSize = 18.sp,
             lineHeight = 26.sp,
