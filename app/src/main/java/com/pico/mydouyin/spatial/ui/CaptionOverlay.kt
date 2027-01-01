@@ -45,7 +45,7 @@ internal class CaptionOverlay {
     // stage's VideoMaterial/SurfaceRenderTexture. Local resources are reclaimed automatically.
     private val material = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
         setCullingMode(MaterialCullingMode.NONE)
-        setDepthTest(false)
+        setDepthTest(true)
         setDepthWrite(false)
         setApplyToneMapping(false)
         setBaseColor(Color4(1f, 1f, 1f, 0f))

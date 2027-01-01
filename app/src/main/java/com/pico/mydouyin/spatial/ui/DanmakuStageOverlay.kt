@@ -256,7 +256,7 @@ internal class DanmakuStageOverlay {
 
         val mat = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
             setCullingMode(MaterialCullingMode.NONE)
-            setDepthTest(false)
+            setDepthTest(true)
             setDepthWrite(false)
             setApplyToneMapping(false)
             setBaseColorTexture(tex)

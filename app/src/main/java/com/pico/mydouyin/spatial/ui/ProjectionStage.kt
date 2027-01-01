@@ -1024,6 +1024,8 @@ internal fun ProjectionScreen() {
     }
     DisposableEffect(packedMode,width,height,frame,route,displayMode,frame==null && view.eyes.alphaMode!=0,if(route!=StereoRoute.FLAT) session?.streamUrl else null) {
         val material=VideoMaterial(if(frame!=null || view.eyes.alphaMode!=0) BlendingMode.TRANSPARENT else BlendingMode.OPAQUE,displayMode,MaterialCullingMode.NONE)
+        // Let transparent danmaku, subtitles, and scan sweep always pass cleanly in front of the video (matches PlayerWindowScreen).
+        material.setDepthWrite(false)
         // setMaterial releases its predecessor. Own the material until the renderer is detached.
         material.toGlobal()
         var obsolete=false
