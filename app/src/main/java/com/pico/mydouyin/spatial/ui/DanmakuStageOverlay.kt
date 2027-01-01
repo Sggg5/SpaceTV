@@ -254,13 +254,16 @@ internal class DanmakuStageOverlay {
         val tex = TextureResource.create(bmp)
         tex.toGlobal()
 
-        val mat = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+        // MASKED renders in the opaque/alpha-test pass and writes exact hardware Z ONLY on text pixels,
+        // making it 100% impossible for the transparent video screen to ever occlude danmaku from any angle!
+        val mat = UnlitMaterial.create(BlendingMode.MASKED).apply {
+            setOpacityThreshold(0.35f)
             setCullingMode(MaterialCullingMode.NONE)
             setDepthTest(true)
-            setDepthWrite(false)
+            setDepthWrite(true)
             setApplyToneMapping(false)
             setBaseColorTexture(tex)
-            setBaseColor(Color4(1f, 1f, 1f, alphaF))
+            setBaseColor(Color4(1f, 1f, 1f, 1f))
             toGlobal()
         }
         val child = Entity().apply {

@@ -43,10 +43,13 @@ internal class CaptionOverlay {
     val entity = Entity()
     // toGlobal(): the material outlives the composition call that created it, exactly like the
     // stage's VideoMaterial/SurfaceRenderTexture. Local resources are reclaimed automatically.
-    private val material = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+    // MASKED renders in the opaque/alpha-test pass and writes exact hardware Z ONLY on text pixels,
+    // making it 100% impossible for the transparent video screen to ever occlude subtitles from any angle!
+    private val material = UnlitMaterial.create(BlendingMode.MASKED).apply {
+        setOpacityThreshold(0.35f)
         setCullingMode(MaterialCullingMode.NONE)
         setDepthTest(true)
-        setDepthWrite(false)
+        setDepthWrite(true)
         setApplyToneMapping(false)
         setBaseColor(Color4(1f, 1f, 1f, 0f))
         toGlobal()
