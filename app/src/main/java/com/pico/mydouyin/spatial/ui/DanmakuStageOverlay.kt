@@ -26,9 +26,9 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-// Staggered 3D floating depths (meters in front of the screen normal) so adjacent rows
-// feel layered and spacious in stereoscopic view while never touching the video screen.
-private val DANMAKU_DEPTH_LAYERS = floatArrayOf(0.46f, 0.28f, 0.14f)
+// Strong staggered 3D floating depths (meters in front of the 5m screen normal) so the
+// front/mid/back layers have unmistakable stereoscopic parallax and never get occluded by the screen.
+private val DANMAKU_DEPTH_LAYERS = floatArrayOf(1.60f, 1.05f, 0.55f)
 private const val DANMAKU_MAX_ACTIVE = 28
 private const val DANMAKU_FONT_PX = 128f
 
@@ -190,6 +190,7 @@ internal class DanmakuStageOverlay {
             }
 
             val rowDepth = DANMAKU_DEPTH_LAYERS[row % DANMAKU_DEPTH_LAYERS.size]
+            val depthScale = ((distance - rowDepth) / distance).coerceIn(0.62f, 1.0f)
             val px = localX + nx * rowDepth
             val pz = localZ - distance + nz * rowDepth
             val wx = px * c - pz * s
@@ -199,9 +200,9 @@ internal class DanmakuStageOverlay {
             val rotY = -curveA - angle
             val t = node.entity.components[TransformComponent::class.java]
                 ?: TransformComponent().also { node.entity.components.set(it) }
-            t.position = Vector3(wx, localY, wz)
+            t.position = Vector3(wx, localY * depthScale, wz)
             t.quaternion = Quat(0f, sin(rotY * 0.5f), 0f, cos(rotY * 0.5f))
-            t.scaleVector = Vector3(itemWorldW, itemWorldH, 1f)
+            t.scaleVector = Vector3(itemWorldW * depthScale, itemWorldH * depthScale, 1f)
             if (!node.entity.enabled) node.entity.enabled = true
         }
         lastAlphaInt = alphaInt
