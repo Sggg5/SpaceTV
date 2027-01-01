@@ -953,7 +953,7 @@ internal fun ProjectionScreen() {
         runCatching { captionOverlay.show(captionSnap,aspect) }
             .onFailure { android.util.Log.w("Projection","Caption overlay texture failed",it) }
     }
-    DisposableEffect(packedMode,width,height,frame,route,displayMode,frame==null && view.eyes.alphaMode!=0) {
+    DisposableEffect(packedMode,width,height,frame,route,displayMode,frame==null && view.eyes.alphaMode!=0,if(route!=StereoRoute.FLAT) session?.sessionId else null) {
         val material=VideoMaterial(if(frame!=null || view.eyes.alphaMode!=0) BlendingMode.TRANSPARENT else BlendingMode.OPAQUE,displayMode,MaterialCullingMode.NONE)
         // setMaterial releases its predecessor. Own the material until the renderer is detached.
         material.toGlobal()
