@@ -1091,15 +1091,19 @@ internal fun FullWidthSeekBar(
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1f)
     val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
     var dragging by remember { mutableStateOf(false) }
+    val hoverSource = remember { MutableInteractionSource() }
+    val hovered by hoverSource.collectIsHoveredAsState()
+    val focused = dragging || hovered
     val latestRange by rememberUpdatedState(valueRange)
     val latestChange by rememberUpdatedState(onValueChange)
     val latestFinish by rememberUpdatedState(onValueChangeFinished)
-    val trackHeight = if (dragging) 10.dp else 7.dp
-    val thumbSize = if (dragging) 26.dp else 20.dp
+    val trackHeight = if (focused) 10.dp else 7.dp
+    val thumbSize = if (focused) 26.dp else 20.dp
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .height(38.dp)
+            .hoverable(hoverSource)
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {

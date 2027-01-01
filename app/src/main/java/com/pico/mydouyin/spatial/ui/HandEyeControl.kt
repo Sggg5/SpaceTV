@@ -367,13 +367,19 @@ internal fun HandEyeController(
                                 dualLastHintText = ""
                             }
                         } else {
-                            val dRoll = wrapAngleDelta(curRollDeg - dualStartRollDeg)
+                            val dRollRaw = wrapAngleDelta(curRollDeg - dualStartRollDeg)
+                            // Gentle deadzone + slower sensitivity so horizon stays easy to control.
+                            val dRoll = when {
+                                dRollRaw > 1.5f -> dRollRaw - 1.5f
+                                dRollRaw < -1.5f -> dRollRaw + 1.5f
+                                else -> 0f
+                            }
                             val dYawZ = wrapAngleDelta(curYawDeg - dualStartYawDeg)
                             val tgtZoom = (dualStartPlacement.zoom + (spread - dualStartSpread) * 340f).coerceIn(50f, 350f)
                             val tgtDm = (dualStartPlacement.decimeters - (mid.z - dualStartMid.z) * 180f).coerceIn(25f, 300f)
                             val tgtYaw = (dualStartPlacement.yaw + (mid.x - dualStartMid.x) * 150f + dYawZ * 1.15f).coerceIn(-90f, 90f)
                             val tgtPitch = (dualStartPlacement.pitch + (mid.y - dualStartMid.y) * 165f).coerceIn(-60f, 75f)
-                            val tgtRoll = (dualStartPlacement.roll + dRoll * 0.9f).coerceIn(-45f, 45f)
+                            val tgtRoll = (dualStartPlacement.roll + dRoll * 0.42f).coerceIn(-45f, 45f)
 
                             // Smooth exponential LERP to eliminate optical jitter & keep 60–90fps silky.
                             val alpha = 0.34f

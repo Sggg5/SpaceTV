@@ -1,15 +1,22 @@
 package com.pico.mydouyin.spatial.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.*
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import dev.margbug.mydouyin.tv.core.MediaCard
 import kotlinx.coroutines.*
 import org.json.JSONObject
@@ -19,20 +26,52 @@ private const val RECOMMEND_TIMEOUT_SEC=20
 
 @Composable
 internal fun SourceChoice(label:String,active:Boolean=false,click:()->Unit) {
-    Button(modifier=Modifier.cinemaKey(active),onClick=click,size=ButtonDefaults.Small,colors=ButtonDefaults.buttonColors(
-        containerColor=if(active) GlassActive else GlassButton,contentColor=GlassInk
-    )) { Text(label,color=GlassInk,maxLines=1,softWrap=false) }
+    val hoverSource=remember { MutableInteractionSource() }
+    val hovered by hoverSource.collectIsHoveredAsState()
+    val shape=RoundedCornerShape(50)
+    val bg=when {
+        active && hovered -> Color(0xCC3B82F6)
+        active -> GlassActive
+        hovered -> Color.White.copy(alpha=0.22f)
+        else -> GlassButton
+    }
+    Button(
+        modifier=Modifier
+            .cinemaKey(active)
+            .then(if(hovered) Modifier.border(2.dp,Color.White.copy(alpha=0.78f),shape) else Modifier)
+            .hoverable(hoverSource)
+            .spatialHoverEffect(),
+        onClick=click,
+        size=ButtonDefaults.Small,
+        colors=ButtonDefaults.buttonColors(containerColor=bg,contentColor=if(hovered) Color.White else GlassInk),
+    ) { Text(label,color=if(hovered) Color.White else GlassInk,maxLines=1,softWrap=false) }
 }
 
 @Composable
 internal fun SourceIconChoice(iconRes:Int,contentDescription:String,active:Boolean=false,click:()->Unit) {
-    Button(modifier=Modifier.cinemaKey(active),onClick=click,size=ButtonDefaults.Small,colors=ButtonDefaults.buttonColors(
-        containerColor=if(active) GlassActive else GlassButton,contentColor=GlassInk
-    )) {
+    val hoverSource=remember { MutableInteractionSource() }
+    val hovered by hoverSource.collectIsHoveredAsState()
+    val shape=RoundedCornerShape(50)
+    val bg=when {
+        active && hovered -> Color(0xCC3B82F6)
+        active -> GlassActive
+        hovered -> Color.White.copy(alpha=0.22f)
+        else -> GlassButton
+    }
+    Button(
+        modifier=Modifier
+            .cinemaKey(active)
+            .then(if(hovered) Modifier.border(2.dp,Color.White.copy(alpha=0.78f),shape) else Modifier)
+            .hoverable(hoverSource)
+            .spatialHoverEffect(),
+        onClick=click,
+        size=ButtonDefaults.Small,
+        colors=ButtonDefaults.buttonColors(containerColor=bg,contentColor=if(hovered) Color.White else GlassInk),
+    ) {
         Icon(
             painter=androidx.compose.ui.res.painterResource(iconRes),
             contentDescription=contentDescription,
-            tint=GlassInk,
+            tint=if(hovered) Color.White else GlassInk,
             modifier=Modifier.size(20.dp)
         )
     }
