@@ -124,7 +124,13 @@ internal fun ProjectionScreen() {
     val rig=remember { Entity() }
     val video=remember { Entity() }
     val prefs=LocalContext.current.getSharedPreferences("projection",android.content.Context.MODE_PRIVATE)
-    var darkBackdrop by remember { mutableStateOf(prefs.getBoolean("cinemaDarkBackdrop",false)) }
+    var backdropMode by remember {
+        val saved=if(prefs.contains("cinemaBackdropMode")) prefs.getInt("cinemaBackdropMode",0)
+        else if(prefs.getBoolean("cinemaDarkBackdrop",false)) 1 else 0
+        mutableIntStateOf(saved.coerceIn(0,2))
+    }
+    var starryLoaded by remember { mutableStateOf(false) }
+    var starryTexture by remember { mutableStateOf<TextureResource?>(null) }
     val blackoutEntity=remember { Entity() }
     val blackoutMaterial=remember {
         UnlitMaterial.create(BlendingMode.OPAQUE).apply {
@@ -133,6 +139,17 @@ internal fun ProjectionScreen() {
             setDepthWrite(true)
             setApplyToneMapping(false)
             setBaseColor(Color4(0f,0f,0f,1f))
+            toGlobal()
+        }
+    }
+    val starryEntity=remember { Entity() }
+    val starryMaterial=remember {
+        UnlitMaterial.create(BlendingMode.OPAQUE).apply {
+            setCullingMode(MaterialCullingMode.NONE)
+            setDepthTest(true)
+            setDepthWrite(true)
+            setApplyToneMapping(false)
+            setBaseColor(Color4(1f,1f,1f,1f))
             toGlobal()
         }
     }
@@ -382,8 +399,51 @@ internal fun ProjectionScreen() {
         captionPanel?.enabled=!burnCaptions
         if(!burnCaptions) captionOverlay.hide()
     }
-    LaunchedEffect(blackoutEntity,frame!=null,darkBackdrop) {
-        blackoutEntity.enabled=frame!=null && darkBackdrop
+    LaunchedEffect(blackoutEntity,starryEntity,frame!=null,backdropMode,starryLoaded) {
+        blackoutEntity.enabled=frame!=null && backdropMode==1
+        starryEntity.enabled=frame!=null && backdropMode==2 && starryLoaded
+    }
+    LaunchedEffect(backdropMode) {
+        if(backdropMode!=2 || starryLoaded) return@LaunchedEffect
+        val bmp=withContext(Dispatchers.IO) {
+            runCatching {
+                assets.open("env/starry_night_8k.jpg").use { stream ->
+                    android.graphics.BitmapFactory.decodeStream(
+                        stream,
+                        null,
+                        android.graphics.BitmapFactory.Options().apply {
+                            inPreferredConfig=android.graphics.Bitmap.Config.ARGB_8888
+                        },
+                    )
+                }
+            }.getOrElse { err ->
+                android.util.Log.w("Projection","8K starry decode failed, falling back to 4K",err)
+                runCatching {
+                    assets.open("env/starry_night_8k.jpg").use { stream ->
+                        android.graphics.BitmapFactory.decodeStream(
+                            stream,
+                            null,
+                            android.graphics.BitmapFactory.Options().apply {
+                                inSampleSize=2
+                                inPreferredConfig=android.graphics.Bitmap.Config.ARGB_8888
+                            },
+                        )
+                    }
+                }.getOrNull()
+            }
+        } ?: return@LaunchedEffect
+        runCatching {
+            val tex=TextureResource.create(bmp)
+            tex.toGlobal()
+            starryMaterial.setBaseColorTexture(tex)
+            starryTexture?.let { old -> runCatching { old.close() } }
+            starryTexture=tex
+            starryLoaded=true
+            android.util.Log.i("Projection","Loaded starry sky ${bmp.width}x${bmp.height}")
+        }.onFailure {
+            android.util.Log.w("Projection","Starry texture upload failed",it)
+        }
+        runCatching { bmp.recycle() }
     }
     // Windows minimized while the stage is open. They can only be restored while a stage is still
     // alive (restoreWindowContainer throws "There is no stage open" once the stage is closed), so
@@ -474,6 +534,9 @@ internal fun ProjectionScreen() {
             runCatching { bProvider?.removeControllerActionListener(bListener);bProvider?.stop() }
             root.destroy()
             captionOverlay.release()
+            starryTexture?.let { runCatching { it.close() } }
+            starryTexture=null
+            starryMaterial.close()
             blackoutMaterial.close()
 
         }
@@ -519,9 +582,48 @@ internal fun ProjectionScreen() {
                     "CinemaBlackout",
                 )
                 blackoutEntity.components.set(ModelComponent(mesh,blackoutMaterial))
-                blackoutEntity.enabled=frame!=null && darkBackdrop
+                blackoutEntity.enabled=frame!=null && backdropMode==1
                 root.addChild(blackoutEntity)
             }.onFailure { android.util.Log.w("Projection","Blackout sphere failed",it) }
+            runCatching {
+                val r=32f
+                val cols=64
+                val rows=32
+                val pts=mutableListOf<Vector3>()
+                val norms=mutableListOf<Vector3>()
+                val uvs=mutableListOf<Vector2>()
+                val idx=mutableListOf<Int>()
+                for(j in 0..rows) {
+                    val phi=j*PI.toFloat()/rows
+                    val sy=-cos(phi)
+                    val ring=sin(phi)
+                    for(i in 0..cols) {
+                        val theta=i*2f*PI.toFloat()/cols
+                        val dx=ring*sin(theta)
+                        val dz=-ring*cos(theta)
+                        pts.add(Vector3(dx*r,sy*r,dz*r))
+                        norms.add(Vector3(-dx,-sy,-dz))
+                        uvs.add(Vector2(1f-i.toFloat()/cols,j.toFloat()/rows))
+                    }
+                }
+                for(j in 0 until rows) for(i in 0 until cols) {
+                    val a=j*(cols+1)+i
+                    val b=a+cols+1
+                    idx.addAll(listOf(a,b,a+1,a+1,b,b+1))
+                }
+                val mesh=MeshResource.createWithMeshModel(
+                    MeshModel(positions=pts,triangleIndices=idx,normals=norms,uv0=uvs),
+                    BoundingBox(center=Vector3(0f,0f,0f),halfExtent=Vector3(r,r,r)),
+                    "CinemaStarry8K",
+                )
+                starryEntity.components.set(ModelComponent(mesh,starryMaterial))
+                val rotRad=-45f*PI.toFloat()/180f
+                starryEntity.components.set(TransformComponent().apply {
+                    quaternion=Quat(0f,sin(rotRad/2f),0f,cos(rotRad/2f))
+                })
+                starryEntity.enabled=frame!=null && backdropMode==2 && starryLoaded
+                root.addChild(starryEntity)
+            }.onFailure { android.util.Log.w("Projection","Starry sphere failed",it) }
             root.addChild(level)
             level.addChild(rig)
             rig.addChild(video)
@@ -670,9 +772,9 @@ internal fun ProjectionScreen() {
                         if(frame!=null) place(placement.copy(yaw=0,pitch=0,roll=0,swayCm=0))
                         else immersivePose=ImmersivePose()
                         centered++
-                    },exit,hudVisible,{hudVisible=it},{sliderDragging=it},darkBackdrop,{ on ->
-                        darkBackdrop=on
-                        prefs.edit().putBoolean("cinemaDarkBackdrop",on).apply()
+                    },exit,hudVisible,{hudVisible=it},{sliderDragging=it},backdropMode,{ mode ->
+                        backdropMode=mode
+                        prefs.edit().putInt("cinemaBackdropMode",mode).putBoolean("cinemaDarkBackdrop",mode==1).apply()
                     })
                 }
             }
@@ -888,7 +990,7 @@ internal fun FullWidthSeekBar(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,place:(CinemaPlacement)->Unit,route:StereoRoute,strength:PicoStrengthControl,handEye:HandEyeState,choose3D:(Packing,Boolean)->Unit,v:ViewSpec,set:(ViewSpec)->Unit,center:()->Unit,exit:()->Unit,visible:Boolean,show:(Boolean)->Unit,onSliderDragging:(Boolean)->Unit,darkBackdrop:Boolean,onDarkBackdrop:(Boolean)->Unit) {
+private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,place:(CinemaPlacement)->Unit,route:StereoRoute,strength:PicoStrengthControl,handEye:HandEyeState,choose3D:(Packing,Boolean)->Unit,v:ViewSpec,set:(ViewSpec)->Unit,center:()->Unit,exit:()->Unit,visible:Boolean,show:(Boolean)->Unit,onSliderDragging:(Boolean)->Unit,backdropMode:Int,onBackdropMode:(Int)->Unit) {
     val engine=Store.playbackEngine
     var menu by remember { mutableStateOf("") }
     var drag by remember { mutableStateOf<Float?>(null) }
@@ -1039,8 +1141,9 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
             } else if(menu=="ambient" && v.projection==Projection.CINEMA) {
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
                     Text("背景",color=GlassInk,modifier=Modifier.width(56.dp))
-                    SourceChoice("透视",!darkBackdrop) { onDarkBackdrop(false) }
-                    SourceChoice("黑场",darkBackdrop) { onDarkBackdrop(true) }
+                    SourceChoice("透视",backdropMode==0) { onBackdropMode(0) }
+                    SourceChoice("黑场",backdropMode==1) { onBackdropMode(1) }
+                    SourceChoice("星空",backdropMode==2) { onBackdropMode(2) }
                     Spacer(Modifier.width(1.dp).height(20.dp).background(GlassInk.copy(alpha=.18f)))
                     SourceChoice(if(v.eyes.autoCrop) "裁黑边 · 开" else "裁黑边",v.eyes.autoCrop) {
                         set(v.copy(eyes=v.eyes.copy(autoCrop=!v.eyes.autoCrop)))
