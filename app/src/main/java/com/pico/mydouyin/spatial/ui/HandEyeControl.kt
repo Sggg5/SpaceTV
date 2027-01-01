@@ -405,8 +405,10 @@ internal fun HandEyeController(
 
                 // 3) Only run single-hand pinch tap / drag when HUD is hidden so native UI gaze-pinch clicks never conflict.
                 if (hudOpen || locked || dualActive || now < dualCooldownUntilMs) {
-                    tracker.reset()
-                    if (!dualActive) state.gestureHint = ""
+                    if (tracker.active) {
+                        tracker.reset()
+                        if (!dualActive) state.gestureHint = ""
+                    }
                     return@collectLatest
                 }
 
@@ -422,6 +424,7 @@ internal fun HandEyeController(
                         tracker.pendingSeekMs = -1L
                         tracker.startVolume = audio?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
                         tracker.lastVolumeStep = 0
+                        android.util.Log.i("HandEye", "Single pinch start val=${pinch.pinchValue} pos=$pos")
                     } else {
                         val dx = pos.x - tracker.startPos.x
                         val dy = pos.y - tracker.startPos.y
