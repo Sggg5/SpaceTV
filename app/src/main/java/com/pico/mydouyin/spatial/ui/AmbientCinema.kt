@@ -31,44 +31,9 @@ internal fun cinemaModel(v:ViewSpec,f:CinemaFrame):MeshModel {
     val s=sin(angle)
     val distance=cinemaDistance
     val half=cinemaHalfSize(v.zoom)
-    // 1) Seamless 360° spherical ambient glow dome behind the movie screen
-    //    (replaces the old flat square + 4 box walls so there are zero 180° corners or seams).
-    val domeR=max(distance+14f,22f)
-    val cols=64
-    val rows=32
-    val domeStart=points.size
-    for(j in 0..rows) {
-        val phi=j*PI.toFloat()/rows // 0 (bottom) .. PI (top)
-        val sy=-cos(phi)
-        val ring=sin(phi)
-        for(i in 0..cols) {
-            val theta=i*2f*PI.toFloat()/cols // 0..2PI around viewer
-            val dx=ring*sin(theta)
-            val dy=sy
-            val dz=-ring*cos(theta)
-            // Rotate with screen yaw so the glow stays locked to the screen direction.
-            val rx=dx*c-dz*s
-            val rz=dx*s+dz*c
-            points.add(Vector3(rx*domeR,dy*domeR,rz*domeR))
-            normals.add(Vector3(-rx,-dy,-rz))
-            val lenXY=hypot(dx,dy)
-            val viewAngle=acos((-dz).coerceIn(-1f,1f))
-            val frac=(viewAngle/PI.toFloat()).coerceIn(0f,1f)
-            val rad=frac*0.5f
-            val ax=if(lenXY>1e-5f) (0.5f+dx/lenXY*rad).coerceIn(0f,1f) else 0.5f
-            val ay=if(lenXY>1e-5f) (0.5f+dy/lenXY*rad).coerceIn(0f,1f) else 0.5f
-            val u=(.5f+ax*(LIGHT_SIZE-1))/f.width
-            val t=(f.height+VIDEO_GUARD+.5f+ay*(LIGHT_SIZE-1))/f.totalHeight
-            textures.add(Vector2(u,t))
-        }
-    }
-    for(j in 0 until rows) for(i in 0 until cols) {
-        val a=domeStart+j*(cols+1)+i
-        val b=a+cols+1
-        indices.addAll(listOf(a,b,a+1,a+1,b,b+1))
-    }
-    // 2) Equal-arc-length cylinder screen (adapted from Desktop2Stereo curve formula).
-    //    Center stays at z = -distance while left/right edges wrap smoothly toward the viewer.
+    // Equal-arc-length cylinder screen (adapted from Desktop2Stereo curve formula).
+    // Center stays at z = -distance while left/right edges wrap smoothly toward the viewer.
+    // The 360° ambient glow dome was removed so zooming the screen never reveals or clips against a sphere.
     val halfWidth = f.x * half
     val halfAngle = (v.curveDeg.coerceIn(0, 160) * 0.5f) * PI.toFloat() / 180f
     val segments = if (halfAngle > 0.001f) 64 else 1
