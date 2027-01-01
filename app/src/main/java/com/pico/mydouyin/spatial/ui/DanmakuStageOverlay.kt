@@ -30,7 +30,7 @@ import kotlin.math.sin
 // z-fights with either flat or curved cinema screens.
 private const val DANMAKU_NORMAL_OFFSET = 0.04f
 private const val DANMAKU_MAX_ACTIVE = 28
-private const val DANMAKU_FONT_PX = 64f
+private const val DANMAKU_FONT_PX = 128f
 
 private class DanmakuNode(
     val entity: Entity,
@@ -65,16 +65,20 @@ internal class DanmakuStageOverlay {
 
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = Color.argb(225, 0, 0, 0)
-        strokeWidth = 7f
+        color = Color.argb(205, 0, 0, 0)
+        strokeWidth = 9f
         strokeJoin = Paint.Join.ROUND
         strokeCap = Paint.Cap.ROUND
         textSize = DANMAKU_FONT_PX
+        isSubpixelText = true
+        isLinearText = true
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         textSize = DANMAKU_FONT_PX
+        isSubpixelText = true
+        isLinearText = true
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
 
@@ -217,9 +221,9 @@ internal class DanmakuStageOverlay {
         if (text.isEmpty()) return null
         val fm = fillPaint.fontMetrics
         val textW = fillPaint.measureText(text).coerceAtLeast(16f)
-        val pad = 10f
-        val bmpW = (textW + pad * 2f).roundToInt().coerceIn(32, 2048)
-        val bmpH = ((fm.descent - fm.ascent) + pad * 2f).roundToInt().coerceIn(32, 160)
+        val pad = 16f
+        val bmpW = (textW + pad * 2f).roundToInt().coerceIn(64, 4096)
+        val bmpH = ((fm.descent - fm.ascent) + pad * 2f).roundToInt().coerceIn(64, 280)
         val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val baseline = pad - fm.ascent
@@ -230,7 +234,6 @@ internal class DanmakuStageOverlay {
 
         val tex = TextureResource.create(bmp)
         tex.toGlobal()
-        bmp.recycle()
 
         val mat = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
             setCullingMode(MaterialCullingMode.NONE)
