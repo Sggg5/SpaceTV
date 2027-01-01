@@ -52,7 +52,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.pico.mydouyin.spatial.R
 import com.pico.mydouyin.spatial.player.WindowAspectSizing
-import com.pico.mydouyin.spatial.state.CinemaBackdropMode
 import com.pico.mydouyin.spatial.state.DrawerTab
 import com.pico.mydouyin.spatial.state.SpatialAppStore
 import com.pico.spatial.core.ecs.Entity
@@ -136,7 +135,7 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
     val recognized=probe.projection
     LaunchedEffect(probe,recognized,autoImmersive,engine.isPlaying,editingFormat) {
         if(ProjectionStage.active || probe.entryHandled || recognized==null ||
-            !autoImmersive || !engine.isPlaying || editingFormat || SpatialAppStore.isCinemaStageOpen) return@LaunchedEffect
+            !autoImmersive || !engine.isPlaying || editingFormat) return@LaunchedEffect
         if(!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@LaunchedEffect
         probe.entryHandled=true
         convert=false
@@ -162,14 +161,6 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> if (!ProjectionStage.active) engine.pause()
-                Lifecycle.Event.ON_DESTROY -> {
-                    scope.launch(Dispatchers.Main.immediate) {
-                        if (SpatialAppStore.isCinemaStageOpen) {
-                            navigator.closeStage()
-                            SpatialAppStore.isCinemaStageOpen = false
-                        }
-                    }
-                }
                 else -> Unit
             }
         }
@@ -464,22 +455,6 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                                 DrawerTab.COMMENTS
                                             }
                                             SpatialAppStore.drawerAttached = true
-                                        }
-                                    },
-                                    onToggleCinema = {
-                                        scope.launch(Dispatchers.Main.immediate) {
-                                            if (SpatialAppStore.isCinemaStageOpen) {
-                                                navigator.closeStage()
-                                                SpatialAppStore.isCinemaStageOpen = false
-                                            } else {
-                                                val style = if (SpatialAppStore.cinemaBackdropMode == CinemaBackdropMode.DARK_THEATER) {
-                                                    StageStyle.Full
-                                                } else {
-                                                    StageStyle.Mixed
-                                                }
-                                                navigator.openStage(SpatialAppStore.CINEMA_STAGE_ID, style = style)
-                                                SpatialAppStore.isCinemaStageOpen = true
-                                            }
                                         }
                                     },
                                 )
@@ -805,7 +780,6 @@ private fun PlaybackControls(
     qualityActive: Boolean,
     onQualityOptions: () -> Unit,
     onToggleDrawer: () -> Unit,
-    onToggleCinema: () -> Unit,
 ) {
     val engine = SpatialAppStore.playbackEngine
     val session = SpatialAppStore.currentSession
@@ -935,10 +909,6 @@ private fun PlaybackControls(
                     MiniPlayerManager.popOutCurrent(popNav)
                 }
 
-                SourceIconChoice(R.drawable.ic_ctrl_ambient, "氛围影院") {
-                    onProjection(true)
-                }
-
                 SourceIconChoice(R.drawable.ic_ctrl_format, if (sourceLayout.paired) sourceLayout.label else "片源格式", sourceLayout.paired, onFormat)
                 if (canConvert3d) {
                     SourceChoice(
@@ -961,11 +931,12 @@ private fun PlaybackControls(
                 )
 
                 SourceIconChoice(
-                    R.drawable.ic_cinema,
-                    if (SpatialAppStore.isCinemaStageOpen) "退出影院" else "影院暗场",
-                    SpatialAppStore.isCinemaStageOpen,
-                    onToggleCinema,
-                )
+                    R.drawable.ic_ctrl_fullscreen,
+                    "沉浸全屏",
+                    false,
+                ) {
+                    onProjection(true)
+                }
             }
         }
     }

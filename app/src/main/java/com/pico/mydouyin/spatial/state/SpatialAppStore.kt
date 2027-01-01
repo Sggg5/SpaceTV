@@ -80,11 +80,6 @@ enum class DrawerTab(val title: String) {
     AUTH("扫码/伴侣"),
 }
 
-enum class CinemaBackdropMode(val title: String) {
-    DARK_THEATER("沉浸暗场影院"),
-    MIXED_DIM("VST 混合影院"),
-}
-
 sealed interface CoreState {
     data object Booting : CoreState
     data class Ready(val endpoint: CoreEndpoint) : CoreState
@@ -92,8 +87,7 @@ sealed interface CoreState {
 }
 
 /**
- * Shared application store spanning DefaultWindowContainer, player-window, drawer-window,
- * and cinema-stage.
+ * Shared application store spanning DefaultWindowContainer, player-window, and drawer-window.
  */
 object SpatialAppStore {
     const val DISCOVERY_WINDOW_ID = "discovery-window"
@@ -101,7 +95,6 @@ object SpatialAppStore {
     const val PLAYER_WINDOW_TAG = "main-player"
     const val DRAWER_WINDOW_ID = "drawer-window"
     const val DRAWER_WINDOW_TAG = "main-drawer"
-    const val CINEMA_STAGE_ID = "cinema-stage"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -227,8 +220,6 @@ object SpatialAppStore {
     var isPlayerWindowOpen by mutableStateOf(false)
     var drawerAttached by mutableStateOf(false)
     var isDrawerWindowOpen by mutableStateOf(false)
-    var isCinemaStageOpen by mutableStateOf(false)
-    var cinemaBackdropMode by mutableStateOf(CinemaBackdropMode.DARK_THEATER)
     var nightMode by mutableStateOf(false)
         private set
 

@@ -52,7 +52,6 @@ internal object ProjectionStage {
         active=true
         var ok=false
         try {
-            if(Store.isCinemaStageOpen) nav.closeStage()
             val result=nav.openStage(id,style=if(cinema) StageStyle.Mixed else StageStyle.Full)
             android.util.Log.i("Projection","Stage result $result")
             ok=result is OpenStageResult.Allowed
@@ -125,6 +124,18 @@ internal fun ProjectionScreen() {
     val rig=remember { Entity() }
     val video=remember { Entity() }
     val prefs=LocalContext.current.getSharedPreferences("projection",android.content.Context.MODE_PRIVATE)
+    var darkBackdrop by remember { mutableStateOf(prefs.getBoolean("cinemaDarkBackdrop",false)) }
+    val blackoutEntity=remember { Entity() }
+    val blackoutMaterial=remember {
+        UnlitMaterial.create(BlendingMode.OPAQUE).apply {
+            setCullingMode(MaterialCullingMode.NONE)
+            setDepthTest(true)
+            setDepthWrite(true)
+            setApplyToneMapping(false)
+            setBaseColor(Color4(0f,0f,0f,1f))
+            toGlobal()
+        }
+    }
     LaunchedEffect(key,source,view.projection) {
         val savedEnhance=prefs.getInt("enhance",1).let { if(it==4) 0 else it.coerceIn(0,3) }
         val savedInterpMode=0
@@ -371,6 +382,9 @@ internal fun ProjectionScreen() {
         captionPanel?.enabled=!burnCaptions
         if(!burnCaptions) captionOverlay.hide()
     }
+    LaunchedEffect(blackoutEntity,frame!=null,darkBackdrop) {
+        blackoutEntity.enabled=frame!=null && darkBackdrop
+    }
     // Windows minimized while the stage is open. They can only be restored while a stage is still
     // alive (restoreWindowContainer throws "There is no stage open" once the stage is closed), so
     // exit() must put them back BEFORE closeStage() runs - otherwise the player window stays hidden
@@ -460,6 +474,7 @@ internal fun ProjectionScreen() {
             runCatching { bProvider?.removeControllerActionListener(bListener);bProvider?.stop() }
             root.destroy()
             captionOverlay.release()
+            blackoutMaterial.close()
 
         }
     }
@@ -472,6 +487,41 @@ internal fun ProjectionScreen() {
         initial={ content,panels ->
 
             content.addEntity(root)
+            runCatching {
+                val r=30f
+                val cols=32
+                val rows=16
+                val pts=mutableListOf<Vector3>()
+                val norms=mutableListOf<Vector3>()
+                val uvs=mutableListOf<Vector2>()
+                val idx=mutableListOf<Int>()
+                for(j in 0..rows) {
+                    val phi=j*PI.toFloat()/rows
+                    val sy=-cos(phi)
+                    val ring=sin(phi)
+                    for(i in 0..cols) {
+                        val theta=i*2f*PI.toFloat()/cols
+                        val dx=ring*sin(theta)
+                        val dz=-ring*cos(theta)
+                        pts.add(Vector3(dx*r,sy*r,dz*r))
+                        norms.add(Vector3(-dx,-sy,-dz))
+                        uvs.add(Vector2(i.toFloat()/cols,j.toFloat()/rows))
+                    }
+                }
+                for(j in 0 until rows) for(i in 0 until cols) {
+                    val a=j*(cols+1)+i
+                    val b=a+cols+1
+                    idx.addAll(listOf(a,b,a+1,a+1,b,b+1))
+                }
+                val mesh=MeshResource.createWithMeshModel(
+                    MeshModel(positions=pts,triangleIndices=idx,normals=norms,uv0=uvs),
+                    BoundingBox(center=Vector3(0f,0f,0f),halfExtent=Vector3(r,r,r)),
+                    "CinemaBlackout",
+                )
+                blackoutEntity.components.set(ModelComponent(mesh,blackoutMaterial))
+                blackoutEntity.enabled=frame!=null && darkBackdrop
+                root.addChild(blackoutEntity)
+            }.onFailure { android.util.Log.w("Projection","Blackout sphere failed",it) }
             root.addChild(level)
             level.addChild(rig)
             rig.addChild(video)
@@ -620,7 +670,10 @@ internal fun ProjectionScreen() {
                         if(frame!=null) place(placement.copy(yaw=0,pitch=0,roll=0,swayCm=0))
                         else immersivePose=ImmersivePose()
                         centered++
-                    },exit,hudVisible,{hudVisible=it},{sliderDragging=it})
+                    },exit,hudVisible,{hudVisible=it},{sliderDragging=it},darkBackdrop,{ on ->
+                        darkBackdrop=on
+                        prefs.edit().putBoolean("cinemaDarkBackdrop",on).apply()
+                    })
                 }
             }
         })
@@ -835,7 +888,7 @@ internal fun FullWidthSeekBar(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,place:(CinemaPlacement)->Unit,route:StereoRoute,strength:PicoStrengthControl,handEye:HandEyeState,choose3D:(Packing,Boolean)->Unit,v:ViewSpec,set:(ViewSpec)->Unit,center:()->Unit,exit:()->Unit,visible:Boolean,show:(Boolean)->Unit,onSliderDragging:(Boolean)->Unit) {
+private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,place:(CinemaPlacement)->Unit,route:StereoRoute,strength:PicoStrengthControl,handEye:HandEyeState,choose3D:(Packing,Boolean)->Unit,v:ViewSpec,set:(ViewSpec)->Unit,center:()->Unit,exit:()->Unit,visible:Boolean,show:(Boolean)->Unit,onSliderDragging:(Boolean)->Unit,darkBackdrop:Boolean,onDarkBackdrop:(Boolean)->Unit) {
     val engine=Store.playbackEngine
     var menu by remember { mutableStateOf("") }
     var drag by remember { mutableStateOf<Float?>(null) }
@@ -892,13 +945,18 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
             } else if(menu=="captions") CaptionOptions() else if(menu=="videoformat") {
                 Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
                     Projection.entries.forEach { mode ->
-                        SourceChoice(mode.label,v.projection==mode) {
+                        val selectMode:()->Unit={
                             val packing=when {
                                 mode==Projection.CINEMA -> Packing.MONO
                                 v.projection==Projection.CINEMA && mode==Projection.HALF -> Packing.SBS
                                 else -> v.packing
                             }
                             set(v.copy(projection=mode,packing=packing,eyes=EyeCorrection(glow=v.eyes.glow,glowStyle=v.eyes.glowStyle,edgeFeather=v.eyes.edgeFeather,enhance=v.eyes.enhance,interp=v.eyes.interp,interpMode=v.eyes.interpMode,aiDepth=v.eyes.aiDepth,fitOutlines=v.eyes.fitOutlines,autoCrop=v.eyes.autoCrop),zoom=100))
+                        }
+                        when(mode) {
+                            Projection.FLAT -> SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_flat,mode.label,v.projection==mode,selectMode)
+                            Projection.CURVED -> SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_curved,mode.label,v.projection==mode,selectMode)
+                            else -> SourceChoice(mode.label,v.projection==mode,selectMode)
                         }
                     }
                     SourceChoice("完成",true) { menu="" }
@@ -965,6 +1023,10 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                 }
             } else if(menu=="ambient" && v.projection==Projection.CINEMA) {
                 Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text("背景",color=GlassInk)
+                    SourceChoice("透视",!darkBackdrop) { onDarkBackdrop(false) }
+                    SourceChoice("黑场",darkBackdrop) { onDarkBackdrop(true) }
+                    Spacer(Modifier.width(4.dp))
                     Text("光晕",color=GlassInk)
                     listOf("柔和" to .52f,"标准" to .85f,"浓郁" to 1.15f,"沉浸" to 1.45f).forEach { (label,level) ->
                         SourceChoice(label,v.eyes.glow==level) { set(v.copy(eyes=v.eyes.copy(glow=level))) }
@@ -991,7 +1053,11 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                         )
                     }
                     Box(Modifier.width(74.dp),contentAlignment=Alignment.CenterEnd) {
-                        SourceChoice(if(v.curveDeg==0) "平面" else "${v.curveDeg}°",v.curveDeg==0) {
+                        SourceIconChoice(
+                            if(v.curveDeg==0) com.pico.mydouyin.spatial.R.drawable.ic_ctrl_flat else com.pico.mydouyin.spatial.R.drawable.ic_ctrl_curved,
+                            if(v.curveDeg==0) "平面" else "曲面 ${v.curveDeg}°",
+                            v.curveDeg!=0,
+                        ) {
                             set(v.copy(curveDeg=if(v.curveDeg==0) 80 else 0))
                         }
                     }

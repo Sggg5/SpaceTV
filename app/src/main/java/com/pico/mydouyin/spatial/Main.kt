@@ -3,7 +3,6 @@ package com.pico.mydouyin.spatial
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.pico.mydouyin.spatial.state.SpatialAppStore
-import com.pico.mydouyin.spatial.ui.CinemaStageScreen
 import com.pico.mydouyin.spatial.ui.DiscoveryScreen
 import com.pico.mydouyin.spatial.ui.GlassTheme
 import com.pico.mydouyin.spatial.ui.DrawerWindowScreen
@@ -91,16 +90,6 @@ fun mainApp(scope: SpatialAppScope) = with(scope) {
         upperLimbRenderMode = UpperLimbRenderMode.Visible,
     ) {
         GlassTheme { com.pico.mydouyin.spatial.ui.ProjectionScreen() }
-    }
-
-    Stage(
-        id = SpatialAppStore.CINEMA_STAGE_ID,
-        brightness = Brightness.Dark,
-        upperLimbRenderMode = UpperLimbRenderMode.Visible,
-    ) {
-        PicoTheme {
-            CinemaStageScreen()
-        }
     }
 }
 
