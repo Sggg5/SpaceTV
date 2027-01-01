@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -134,6 +135,8 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
     var scanTrigger by remember { mutableStateOf(0) }
     var scanExpandTo3D by remember { mutableStateOf(true) }
     var scanProgress by remember { mutableFloatStateOf(-1f) }
+    var windowRenderer by remember { mutableStateOf<StereoRenderer?>(null) }
+    var freezeBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     LaunchedEffect(scanTrigger) {
         if (scanTrigger <= 0) return@LaunchedEffect
         val startMs = android.os.SystemClock.elapsedRealtime()
@@ -147,6 +150,9 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
             }
         } finally {
             scanProgress = -1f
+            val old = freezeBitmap
+            freezeBitmap = null
+            if (old != null && !old.isRecycled) runCatching { old.recycle() }
         }
     }
     val useShader = mapColor || enhance != 0 || interp
@@ -265,6 +271,7 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                     strength = strength,
                     sourceLayout = layout,
                     panelSize = windowSize,
+                    onRendererChanged = { windowRenderer = it },
                     onFailure = {
                         val message=if(mapColor) {
                             colorUnavailable=true
@@ -310,9 +317,20 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                         if (engine.danmakuEnabled) {
                             DanmakuOverlay(Modifier.fillMaxSize())
                         }
-                        // 2b. Seamless 2D <-> 3D silky organic white water-wave line (2D->3D left->right, 3D->2D right->left)
+                        // 2b. Real freeze-frame + silky organic white water-wave line (2D->3D left->right, 3D->2D right->left)
                         if (scanProgress >= 0f) {
                             val p = scanProgress.coerceIn(0f, 1f)
+                            val snap = freezeBitmap
+                            if (snap != null && !snap.isRecycled) {
+                                val snapAlpha = if (p < 0.78f) 1f else ((1f - p) / 0.22f).coerceIn(0f, 1f)
+                                androidx.compose.foundation.Image(
+                                    bitmap = snap.asImageBitmap(),
+                                    contentDescription = null,
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    alpha = snapAlpha,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                             val expand = scanExpandTo3D
                             val lp = if (expand) p else (1f - p)
                             val env = kotlin.math.sin(p * kotlin.math.PI.toFloat()).coerceIn(0f, 1f).let { kotlin.math.sqrt(it) }
@@ -491,10 +509,23 @@ fun PlayerWindowScreen(constraintsScope: WindowContainerConstraintsScope) {
                                         } else {
                                             val next = !convert
                                             scanExpandTo3D = next
-                                            scanTrigger++
-                                            scope.launch {
-                                                delay(80L)
-                                                convert = next
+                                            val r = windowRenderer
+                                            fun go() {
+                                                scanTrigger++
+                                                scope.launch {
+                                                    delay(55L)
+                                                    convert = next
+                                                }
+                                            }
+                                            if (r != null) {
+                                                r.captureSnapshot { bmp ->
+                                                    val old = freezeBitmap
+                                                    freezeBitmap = bmp
+                                                    if (old != null && old !== bmp && !old.isRecycled) runCatching { old.recycle() }
+                                                    go()
+                                                }
+                                            } else {
+                                                go()
                                             }
                                         }
                                     },
@@ -554,6 +585,7 @@ private fun SpatialVideoSurface(
     interpMode: Int,
     sourceLayout: StereoLayout,
     panelSize: androidx.compose.ui.unit.DpSize,
+    onRendererChanged: (StereoRenderer?) -> Unit = {},
     onFailure: () -> Unit,
     onSurfaceReady: (android.view.Surface?) -> Unit,
     overlay: @Composable () -> Unit,
@@ -630,6 +662,7 @@ private fun SpatialVideoSurface(
                     packedMode=if(stereo) 0 else 5,videoColor={engine.videoColor}).also {
                     it.adjust(EyeCorrection(enhance = enhance, interp = interp, interpMode = interpMode))
                     activeRenderer = it
+                    onRendererChanged(it)
                     it.start()
                 }
                 else -> onSurfaceReady(output)
@@ -640,6 +673,7 @@ private fun SpatialVideoSurface(
 
             onDispose {
                 activeRenderer = null
+                onRendererChanged(null)
                 onSurfaceReady(null)
                 when {
                     native != null -> native.close { srt.close() }
