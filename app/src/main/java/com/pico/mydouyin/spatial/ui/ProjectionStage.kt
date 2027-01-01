@@ -1037,7 +1037,6 @@ private fun ProjectionControls(sides:CinemaPanels,placement:CinemaPlacement,plac
                     menu=if(menu=="format") "" else "format"
                 }
                 if(v.projection==Projection.CINEMA) {
-                    SourceIconChoice(com.pico.mydouyin.spatial.R.drawable.ic_ctrl_screen,"调屏",menu=="screen") { menu=if(menu=="screen") "" else "screen" }
                     Spacer(Modifier.width(1.dp).height(24.dp).align(Alignment.CenterVertically).background(GlassInk.copy(alpha=.18f)))
                     sides.Buttons()
                 } else {
