@@ -20,13 +20,12 @@ internal class NativeStereoOutput(
 ) {
     private companion object {
         val lifecycle=Executors.newSingleThreadExecutor { Thread(it,"Pico3D-lifecycle") }
-        val seq=java.util.concurrent.atomic.AtomicLong(0L)
-        @Volatile var activeId=0L
+        // Only accessed on the single-threaded Pico3D-lifecycle executor.
+        var currentActive:PicoConverter?=null
     }
     private val main=Handler(Looper.getMainLooper())
     private val watch=PairWatchdog()
     @Volatile private var disposed=false
-    private var myId=0L
     private var failed=false
     private var firstFrameReported=false
     private var converter:PicoConverter?=null
@@ -54,11 +53,15 @@ internal class NativeStereoOutput(
         lifecycle.execute {
             if(disposed) return@execute
             try {
+                // ALWAYS cleanly stop & drain the previous global singleton BEFORE initAlgorithm()
+                // for a new resolution/video so inFlight never leaks or stalls on 1280x720 switches!
+                currentActive?.let { prev ->
+                    currentActive=null
+                    runCatching { prev.stop(releaseSingleton=true) }
+                }
                 val instance=PicoConverter(context,strength,videoColor)
                 converter=instance
-                val id=seq.incrementAndGet()
-                myId=id
-                activeId=id
+                currentActive=instance
                 instance.onStall={ main.post { fail("converter stalled") } }
                 val input=instance.start(output,width,height,false,rate)
                 main.post {
@@ -78,8 +81,10 @@ internal class NativeStereoOutput(
         main.removeCallbacks(timeout)
         main.removeCallbacks(check)
         lifecycle.execute {
-            val ownsSingleton=(myId!=0L && activeId==myId)
-            try { converter?.stop(releaseSingleton=ownsSingleton) } finally { main.post { after() } }
+            val c=converter
+            val ownsSingleton=(c!=null && currentActive===c)
+            if(ownsSingleton) currentActive=null
+            try { c?.stop(releaseSingleton=ownsSingleton) } finally { main.post { after() } }
         }
     }
 }

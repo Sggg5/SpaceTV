@@ -753,9 +753,10 @@ private fun SpatialVideoSurface(
                 val changed = abs(widthMeter - lastW) > 1e-4f || abs(heightMeter - lastH) > 1e-4f
                 if (changed && widthMeter > 0.05f && heightMeter > 0.05f) {
                     val hud = panels.entity("hud")?.components?.get(com.pico.spatial.core.ecs.TransformComponent::class.java)
-                    hud?.scaleVector = com.pico.spatial.core.math.Vector3(
-                        maxWidth.value / panelSize.width.value, maxHeight.value / panelSize.height.value, 1f
-                    )
+                    val sx = (maxWidth.value / panelSize.width.value).coerceIn(0.25f, 1.0f)
+                    val sy = (maxHeight.value / panelSize.height.value).coerceIn(0.25f, 1.0f)
+                    val s = minOf(sx, sy)
+                    hud?.scaleVector = com.pico.spatial.core.math.Vector3(s, s, 1f)
                     val newMesh = MeshResource.createVideoPanel(widthMeter, heightMeter, 0.02f)
                     videoEntity.components[VideoComponent::class.java]?.setMesh(newMesh)
                     lastW = widthMeter
